@@ -46,7 +46,7 @@
         }
       },
       "server": {
-        "url": "https://your-ngrok-subdomain.ngrok-free.app/webhooks/check_availability",
+        "url": "https://ai-assistant-ten-weld.vercel.app//webhooks/check_availability",
         "timeoutSeconds": 20
       }
     },
@@ -105,7 +105,7 @@
         }
       },
       "server": {
-        "url": "https://your-ngrok-subdomain.ngrok-free.app/webhooks/book_appointment",
+        "url": "https://ai-assistant-ten-weld.vercel.app/webhooks/book_appointment",
         "timeoutSeconds": 20
       }
     },
@@ -145,7 +145,7 @@
         }
       },
       "server": {
-        "url": "https://your-ngrok-subdomain.ngrok-free.app/webhooks/lookup_patient",
+        "url": "https://ai-assistant-ten-weld.vercel.app/webhooks/lookup_patient",
         "timeoutSeconds": 20
       }
     }
