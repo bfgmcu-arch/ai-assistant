@@ -67,10 +67,15 @@ function isConfiguredKey(key) {
 // -----------------------------------------------------------------------------
 
 const recentSlotIsoCache = new Map();
-let cachedCalEventType = null;
+let cachedCalProfile = null;
 
 function getActiveTimeZone(config) {
-  return process.env.TIMEZONE || config?.timeZone || 'America/New_York';
+  return (
+    process.env.TIMEZONE ||
+    cachedCalProfile?.timeZone ||
+    config?.timeZone ||
+    'America/New_York'
+  );
 }
 
 function formatIsoToSpokenTime(isoString, timeZone) {
@@ -148,132 +153,161 @@ function localDateTimeToIso(dateStr, timeStr, timeZone) {
 }
 
 // -----------------------------------------------------------------------------
-// Live Cal.com Calendar Integration (Auto Event-Type Discovery + Slots + Bookings)
+// Live Cal.com v2 Calendar Integration (Profile + Auto Event-Type + Slots + Bookings)
 // -----------------------------------------------------------------------------
 
+function extractEventTypesFromResponse(data) {
+  if (!data) return [];
+  const inner = data.data ?? data;
+  if (Array.isArray(inner)) return inner;
+  if (Array.isArray(inner.eventTypes)) return inner.eventTypes;
+  if (Array.isArray(inner.event_types)) return inner.event_types;
+  if (Array.isArray(inner.eventTypeGroups)) {
+    return inner.eventTypeGroups.flatMap((g) => g.eventTypes || []);
+  }
+  return [];
+}
+
 async function resolveCalEventType(apiKey) {
-  if (CALENDAR_EVENT_TYPE_ID && String(CALENDAR_EVENT_TYPE_ID).trim() !== '') {
-    return {
-      eventTypeId: Number(String(CALENDAR_EVENT_TYPE_ID).trim()),
-      title: 'Configured Event Type'
-    };
+  if (cachedCalProfile && cachedCalProfile.eventTypeId) {
+    return cachedCalProfile;
   }
 
-  if (cachedCalEventType) {
-    return cachedCalEventType;
-  }
-
+  const key = apiKey.trim();
   const diagnostics = [];
+  let username = null;
+  let userTimeZone = null;
 
-  // 1. Try Cal.com v2 /event-types (supports cal_live_... keys)
-  try {
-    const resV2 = await axios.get('https://api.cal.com/v2/event-types', {
-      headers: {
-        Authorization: `Bearer ${apiKey.trim()}`,
-        'cal-api-version': '2024-06-14'
-      },
-      timeout: 8000
-    });
-    const rawData = resV2.data?.data;
-    const groups = rawData?.eventTypeGroups || [];
-    const flatTypes = Array.isArray(rawData)
-      ? rawData
-      : Array.isArray(resV2.data?.eventTypes)
-        ? resV2.data.eventTypes
-        : rawData?.eventTypes || groups.flatMap((g) => g.eventTypes || []) || [];
-
-    const active = flatTypes.find((et) => !et.hidden) || flatTypes[0];
-    if (active && active.id) {
-      cachedCalEventType = {
-        eventTypeId: Number(active.id),
-        title: active.title || active.slug,
-        length: active.lengthInMinutes || active.length || 30
-      };
-      return cachedCalEventType;
-    }
-    diagnostics.push(`v2 /event-types returned ${flatTypes.length} items`);
-  } catch (v2Err) {
-    diagnostics.push(
-      `v2 /event-types error: ${JSON.stringify(v2Err.response?.data || v2Err.message).slice(0, 200)}`
-    );
-  }
-
-  // 2. Try Cal.com v2 /me -> then /v2/event-types?username=...
+  // 1. Fetch authenticated user's profile (/v2/me) for username & timeZone
   try {
     const meRes = await axios.get('https://api.cal.com/v2/me', {
-      headers: {
-        Authorization: `Bearer ${apiKey.trim()}`
-      },
+      headers: { Authorization: `Bearer ${key}` },
       timeout: 8000
     });
-    const username = meRes.data?.data?.username || meRes.data?.username;
-    if (username) {
-      const etRes = await axios.get('https://api.cal.com/v2/event-types', {
+    const meData = meRes.data?.data || meRes.data || {};
+    username = meData.username || null;
+    userTimeZone = meData.timeZone || null;
+  } catch (meErr) {
+    diagnostics.push(`me: ${meErr.message}`);
+  }
+
+  if (CALENDAR_EVENT_TYPE_ID && String(CALENDAR_EVENT_TYPE_ID).trim() !== '') {
+    cachedCalProfile = {
+      eventTypeId: Number(String(CALENDAR_EVENT_TYPE_ID).trim()),
+      title: 'Configured Event Type',
+      username,
+      timeZone: userTimeZone
+    };
+    return cachedCalProfile;
+  }
+
+  // 2. Try unversioned /v2/event-types (returns eventTypeGroups for authenticated user)
+  try {
+    const resUnversioned = await axios.get('https://api.cal.com/v2/event-types', {
+      headers: { Authorization: `Bearer ${key}` },
+      timeout: 8000
+    });
+    const list = extractEventTypesFromResponse(resUnversioned.data);
+    const active = list.find((et) => !et.hidden) || list[0];
+    if (active && active.id) {
+      cachedCalProfile = {
+        eventTypeId: Number(active.id),
+        title: active.title || active.slug,
+        slug: active.slug,
+        length: active.lengthInMinutes || active.length || 30,
+        username,
+        timeZone: userTimeZone
+      };
+      return cachedCalProfile;
+    }
+    diagnostics.push(`unversioned event-types: ${list.length}`);
+  } catch (errUnv) {
+    diagnostics.push(`unversioned err: ${errUnv.response?.status || errUnv.message}`);
+  }
+
+  // 3. Try versioned /v2/event-types with username if available
+  if (username) {
+    try {
+      const resVer = await axios.get('https://api.cal.com/v2/event-types', {
         params: { username },
         headers: {
-          Authorization: `Bearer ${apiKey.trim()}`,
+          Authorization: `Bearer ${key}`,
           'cal-api-version': '2024-06-14'
         },
         timeout: 8000
       });
-      const rawData = etRes.data?.data;
-      const flatTypes = Array.isArray(rawData)
-        ? rawData
-        : rawData?.eventTypes || [];
-      const active = flatTypes.find((et) => !et.hidden) || flatTypes[0];
+      const list = extractEventTypesFromResponse(resVer.data);
+      const active = list.find((et) => !et.hidden) || list[0];
       if (active && active.id) {
-        cachedCalEventType = {
+        cachedCalProfile = {
           eventTypeId: Number(active.id),
           title: active.title || active.slug,
-          length: active.lengthInMinutes || active.length || 30
+          slug: active.slug,
+          length: active.lengthInMinutes || active.length || 30,
+          username,
+          timeZone: userTimeZone
         };
-        return cachedCalEventType;
+        return cachedCalProfile;
       }
-      diagnostics.push(`v2 /event-types?username=${username} returned ${flatTypes.length} items`);
+      diagnostics.push(`v2024-06-14?username=${username}: ${list.length}`);
+    } catch (errVer) {
+      diagnostics.push(`v2024-06-14 err: ${errVer.response?.status || errVer.message}`);
     }
-  } catch (meErr) {
-    diagnostics.push(
-      `v2 /me error: ${JSON.stringify(meErr.response?.data || meErr.message).slice(0, 200)}`
-    );
   }
 
-  // 3. Try Cal.com v1 /event-types
+  // 4. If the user's Cal.com account has 0 Event Types created, auto-create a 30-min Appointment Event Type!
   try {
-    const resV1 = await axios.get('https://api.cal.com/v1/event-types', {
-      params: { apiKey: apiKey.trim() },
-      timeout: 8000
-    });
-    const list = resV1.data?.event_types || [];
-    const active = list.find((et) => !et.hidden) || list[0];
-    if (active && active.id) {
-      cachedCalEventType = {
-        eventTypeId: Number(active.id),
-        title: active.title || active.slug,
-        length: active.length || 30
+    const createRes = await axios.post(
+      'https://api.cal.com/v2/event-types',
+      {
+        lengthInMinutes: 30,
+        title: 'Appointment',
+        slug: `appointment-${Math.floor(1000 + Math.random() * 9000)}`,
+        description: 'Scheduled via AI Voice Receptionist'
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${key}`,
+          'cal-api-version': '2024-06-14',
+          'Content-Type': 'application/json'
+        },
+        timeout: 8000
+      }
+    );
+    const created = createRes.data?.data || createRes.data;
+    if (created && created.id) {
+      cachedCalProfile = {
+        eventTypeId: Number(created.id),
+        title: created.title || 'Appointment',
+        slug: created.slug,
+        length: 30,
+        username,
+        timeZone: userTimeZone
       };
-      return cachedCalEventType;
+      return cachedCalProfile;
     }
-    diagnostics.push(`v1 /event-types returned ${list.length} items`);
-  } catch (v1Err) {
+  } catch (createErr) {
     diagnostics.push(
-      `v1 /event-types error: ${JSON.stringify(v1Err.response?.data || v1Err.message).slice(0, 200)}`
+      `auto-create err: ${JSON.stringify(createErr.response?.data || createErr.message).slice(0, 200)}`
     );
   }
 
   throw new Error(
-    `Could not auto-discover a Cal.com Event Type. (${diagnostics.join(' | ')})`
+    `Could not resolve or create a Cal.com Event Type (${diagnostics.join(' | ')})`
   );
 }
 
-async function fetchCalComAvailableSlots(apiKey, dateStr, timeZone) {
-  const { eventTypeId, title } = await resolveCalEventType(apiKey);
+async function fetchCalComAvailableSlots(apiKey, dateStr, config) {
+  const profile = await resolveCalEventType(apiKey);
+  const { eventTypeId, title } = profile;
+  const timeZone = getActiveTimeZone(config);
 
   const startTimeIso = localDateTimeToIso(dateStr, '12:00 AM', timeZone);
   const endTimeIso = localDateTimeToIso(dateStr, '11:59 PM', timeZone);
 
   let rawSlotObjects = [];
 
-  // 1. Try Cal.com v2 /slots/available first
+  // Query Cal.com v2 /slots/available (cal-api-version: 2024-09-04)
   try {
     const resV2 = await axios.get('https://api.cal.com/v2/slots/available', {
       params: {
@@ -295,21 +329,20 @@ async function fetchCalComAvailableSlots(apiKey, dateStr, timeZone) {
       Object.values(slotsByDate).flat() ||
       [];
   } catch (v2Err) {
-    console.warn('[Cal.com v2 /slots/available notice, trying v1]:', v2Err.response?.data || v2Err.message);
-
-    // 2. Fallback to Cal.com v1 /slots
-    const resV1 = await axios.get('https://api.cal.com/v1/slots', {
+    // Fallback to /v2/slots with cal-api-version 2024-04-15 if needed
+    const resAlt = await axios.get('https://api.cal.com/v2/slots', {
       params: {
-        apiKey: apiKey.trim(),
-        eventTypeId,
         startTime: startTimeIso,
         endTime: endTimeIso,
+        eventTypeId,
         timeZone
+      },
+      headers: {
+        Authorization: `Bearer ${apiKey.trim()}`
       },
       timeout: 10000
     });
-
-    const slotsByDate = resV1.data?.slots || {};
+    const slotsByDate = resAlt.data?.data?.slots || resAlt.data?.slots || {};
     rawSlotObjects =
       slotsByDate[dateStr] ||
       Object.values(slotsByDate).flat() ||
@@ -338,6 +371,7 @@ async function fetchCalComAvailableSlots(apiKey, dateStr, timeZone) {
   return {
     eventTypeId,
     eventTitle: title,
+    timeZone,
     availableSlots: spokenSlots
   };
 }
@@ -393,7 +427,6 @@ const SESSION_BOOKINGS = [];
 
 async function handleCheckAvailability(args, configOverride) {
   const config = configOverride || loadClientConfig();
-  const timeZone = getActiveTimeZone(config);
   const { date, appointmentType = 'general_checkup', urgency = 'routine' } = args || {};
 
   if (!date) {
@@ -406,8 +439,8 @@ async function handleCheckAvailability(args, configOverride) {
   // 1. Live Cal.com Calendar Lookup
   if (isConfiguredKey(CALENDAR_API_KEY)) {
     try {
-      const { eventTypeId, eventTitle, availableSlots } =
-        await fetchCalComAvailableSlots(CALENDAR_API_KEY, date, timeZone);
+      const { eventTypeId, eventTitle, timeZone, availableSlots } =
+        await fetchCalComAvailableSlots(CALENDAR_API_KEY, date, config);
 
       return {
         success: true,
@@ -439,6 +472,7 @@ async function handleCheckAvailability(args, configOverride) {
   // 2. Direct Google Calendar FreeBusy Lookup
   if (isConfiguredKey(GOOGLE_CALENDAR_ID) && isConfiguredKey(GOOGLE_API_KEY)) {
     try {
+      const timeZone = getActiveTimeZone(config);
       const availableSlots = await fetchGoogleCalendarAvailableSlots(date, timeZone, config);
       return {
         success: true,
@@ -473,7 +507,6 @@ async function handleCheckAvailability(args, configOverride) {
 
 async function handleBookAppointment(args, configOverride) {
   const config = configOverride || loadClientConfig();
-  const timeZone = getActiveTimeZone(config);
   const {
     patientName,
     patientPhone,
@@ -501,6 +534,7 @@ async function handleBookAppointment(args, configOverride) {
 
   try {
     const { eventTypeId } = await resolveCalEventType(CALENDAR_API_KEY);
+    const timeZone = getActiveTimeZone(config);
     const startIso = localDateTimeToIso(date, time, timeZone);
 
     const cleanDigits = String(patientPhone).replace(/[^\d]/g, '') || 'caller';
@@ -509,73 +543,35 @@ async function handleBookAppointment(args, configOverride) {
         ? patientEmail.trim()
         : `patient.${cleanDigits}@voice-booking.net`;
 
-    let bookingData = null;
-
-    // 1. Try Cal.com v2 /bookings first
-    try {
-      const resV2 = await axios.post(
-        'https://api.cal.com/v2/bookings',
-        {
-          start: startIso,
-          eventTypeId: Number(eventTypeId),
-          attendee: {
-            name: patientName,
-            email: emailToUse,
-            timeZone,
-            phoneNumber: patientPhone,
-            language: 'en'
-          },
-          metadata: {
-            source: 'ai_voice_receptionist',
-            appointmentType,
-            reason: String(reason || 'Scheduled via AI Receptionist')
-          }
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${CALENDAR_API_KEY.trim()}`,
-            'cal-api-version': '2024-08-13',
-            'Content-Type': 'application/json'
-          },
-          timeout: 12000
-        }
-      );
-      bookingData = resV2.data?.data || resV2.data;
-    } catch (v2BookErr) {
-      console.warn('[Cal.com v2 /bookings notice, trying v1]:', v2BookErr.response?.data || v2BookErr.message);
-
-      // 2. Fallback to Cal.com v1 /bookings
-      const resV1 = await axios.post(
-        `https://api.cal.com/v1/bookings?apiKey=${encodeURIComponent(CALENDAR_API_KEY.trim())}`,
-        {
-          eventTypeId: Number(eventTypeId),
-          start: startIso,
-          responses: {
-            name: patientName,
-            email: emailToUse,
-            phone: patientPhone,
-            location: {
-              value: 'inPerson',
-              optionValue: ''
-            },
-            notes: `Appointment Type: ${appointmentType} | Phone: ${patientPhone} | Reason: ${reason || 'Scheduled via AI Receptionist'}`
-          },
+    const resV2 = await axios.post(
+      'https://api.cal.com/v2/bookings',
+      {
+        start: startIso,
+        eventTypeId: Number(eventTypeId),
+        attendee: {
+          name: patientName,
+          email: emailToUse,
           timeZone,
-          language: 'en',
-          metadata: {
-            source: 'ai_voice_receptionist',
-            patientPhone,
-            appointmentType
-          }
+          phoneNumber: patientPhone,
+          language: 'en'
         },
-        {
-          headers: { 'Content-Type': 'application/json' },
-          timeout: 12000
+        metadata: {
+          source: 'ai_voice_receptionist',
+          appointmentType,
+          reason: String(reason || 'Scheduled via AI Receptionist')
         }
-      );
-      bookingData = resV1.data;
-    }
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${CALENDAR_API_KEY.trim()}`,
+          'cal-api-version': '2024-08-13',
+          'Content-Type': 'application/json'
+        },
+        timeout: 12000
+      }
+    );
 
+    const bookingData = resV2.data?.data || resV2.data;
     const confirmationId =
       bookingData?.uid ||
       bookingData?.id ||
@@ -603,6 +599,7 @@ async function handleBookAppointment(args, configOverride) {
     };
   } catch (bookError) {
     const errDetail =
+      bookError.response?.data?.error?.message ||
       bookError.response?.data?.message ||
       JSON.stringify(bookError.response?.data) ||
       bookError.message;
@@ -944,7 +941,7 @@ app.get('/api/calendar-test', async (req, res) => {
 
   res.json({
     testedDate: testDate,
-    timeZone,
+    timeZone: getActiveTimeZone(config),
     calendarKeyPresent: isConfiguredKey(CALENDAR_API_KEY),
     result
   });
