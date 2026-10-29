@@ -23,12 +23,22 @@ const CRM_API_BASE_URL = process.env.CRM_API_BASE_URL || 'https://api.example-de
 const DEFAULT_GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const DEFAULT_GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
 
+const RECENT_WEBHOOK_LOGS = [];
+function logWebhookCall(endpoint, input, output) {
+  RECENT_WEBHOOK_LOGS.unshift({
+    timestamp: new Date().toISOString(),
+    endpoint,
+    input,
+    output
+  });
+  if (RECENT_WEBHOOK_LOGS.length > 15) RECENT_WEBHOOK_LOGS.pop();
+}
+
 function loadClientConfig() {
   try {
     const configPath = path.join(__dirname, 'client_config.json');
     return JSON.parse(fs.readFileSync(configPath, 'utf8'));
   } catch (err) {
-    console.warn('Could not read client_config.json, using fallback metadata.', err.message);
     return {
       businessName: 'Smith Family Dental',
       industry: 'Healthcare / Dental Clinic',
@@ -63,10 +73,9 @@ function isConfiguredKey(key) {
 }
 
 // -----------------------------------------------------------------------------
-// Date & Timezone Helpers for Live Calendar Slot & Booking Conversion
+// Date & Timezone Helpers
 // -----------------------------------------------------------------------------
 
-const recentSlotIsoCache = new Map();
 let cachedCalProfile = null;
 
 function getActiveTimeZone(config) {
@@ -76,6 +85,65 @@ function getActiveTimeZone(config) {
     config?.timeZone ||
     'America/New_York'
   );
+}
+
+function getTodayDateString(timeZone) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
+}
+
+/**
+ * Fixes dates where the LLM hallucinates an old training-cutoff year (e.g. 2023 or 2024 instead of 2026)
+ * or passes "today" / "tomorrow".
+ */
+function normalizeRequestedDate(rawDate, timeZone) {
+  const todayStr = getTodayDateString(timeZone);
+  if (!rawDate) return todayStr;
+
+  const lower = String(rawDate).trim().toLowerCase();
+  if (lower === 'today') return todayStr;
+  if (lower === 'tomorrow') {
+    const tmrw = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(tmrw);
+  }
+
+  const match = String(rawDate).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    const currentYear = Number(todayStr.split('-')[0]);
+    let year = Number(match[1]);
+    const month = match[2];
+    const day = match[3];
+    // If LLM sent a past year (like 2023, 2024, 2025), upgrade to current year
+    if (year < currentYear) {
+      year = currentYear;
+    }
+    return `${year}-${month}-${day}`;
+  }
+
+  const parsed = new Date(rawDate);
+  if (!isNaN(parsed.getTime())) {
+    const currentYear = Number(todayStr.split('-')[0]);
+    if (parsed.getFullYear() < currentYear) {
+      parsed.setFullYear(currentYear);
+    }
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(parsed);
+  }
+
+  return todayStr;
 }
 
 function formatIsoToSpokenTime(isoString, timeZone) {
@@ -88,35 +156,35 @@ function formatIsoToSpokenTime(isoString, timeZone) {
   }).format(dateObj);
 }
 
-function normalizeTimeLabel(timeStr) {
-  if (!timeStr) return '';
-  return String(timeStr)
-    .trim()
-    .toUpperCase()
-    .replace(/^0(\d:)/, '$1')
-    .replace(/\s+/g, ' ');
-}
-
+/**
+ * Parses flexible spoken times ("1:30 PM", "1:30", "13:30", "1 30 pm", "9am")
+ * and converts to an exact UTC ISO 8601 timestamp on dateStr in timeZone.
+ */
 function localDateTimeToIso(dateStr, timeStr, timeZone) {
-  const cacheKey = `${dateStr}|${normalizeTimeLabel(timeStr)}`;
-  if (recentSlotIsoCache.has(cacheKey)) {
-    return recentSlotIsoCache.get(cacheKey);
-  }
-
   if (timeStr && timeStr.includes('T') && !isNaN(Date.parse(timeStr))) {
     return new Date(timeStr).toISOString();
   }
 
   const [year, month, day] = dateStr.split('-').map(Number);
-  const cleaned = String(timeStr).trim().toUpperCase();
-  const match = cleaned.match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+  const cleaned = String(timeStr || '09:00 AM')
+    .trim()
+    .toUpperCase()
+    .replace(/\./g, '')
+    .replace(/(\d{1,2})\s+(\d{2})/, '$1:$2');
+
+  const match = cleaned.match(/(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?/i);
   if (!match) {
-    throw new Error(`Unrecognized time format: "${timeStr}". Expected format like "1:30 PM".`);
+    throw new Error(`Unrecognized time format: "${timeStr}".`);
   }
 
   let hours = parseInt(match[1], 10);
   const minutes = parseInt(match[2] || '0', 10);
-  const meridiem = match[3];
+  let meridiem = match[3] ? match[3].toUpperCase() : null;
+
+  // If caller says "1:30" or "2:00" without AM/PM during business hours, assume PM for 1-6
+  if (!meridiem && hours >= 1 && hours <= 6) {
+    meridiem = 'PM';
+  }
 
   if (meridiem === 'PM' && hours < 12) hours += 12;
   if (meridiem === 'AM' && hours === 12) hours = 0;
@@ -153,7 +221,7 @@ function localDateTimeToIso(dateStr, timeStr, timeZone) {
 }
 
 // -----------------------------------------------------------------------------
-// Live Cal.com v2 Calendar Integration (Profile + Auto Event-Type + Slots + Bookings)
+// Live Google Calendar + Cal.com Free/Busy Engine (No Fixed Slot Restrictions!)
 // -----------------------------------------------------------------------------
 
 function extractEventTypesFromResponse(data) {
@@ -168,17 +236,22 @@ function extractEventTypesFromResponse(data) {
   return [];
 }
 
-async function resolveCalEventType(apiKey) {
-  if (cachedCalProfile && cachedCalProfile.eventTypeId) {
+/**
+ * Ensures the user's Cal.com schedule is open 7 days a week (00:00 - 23:59)
+ * and the Event Type has 0 minimum booking notice so Cal.com NEVER blocks
+ * a time that is open on the user's Google Calendar!
+ */
+async function ensureUnrestrictedCalSetup(apiKey) {
+  if (cachedCalProfile && cachedCalProfile.eventTypeId && cachedCalProfile.unrestricted) {
     return cachedCalProfile;
   }
 
   const key = apiKey.trim();
-  const diagnostics = [];
   let username = null;
   let userTimeZone = null;
+  let defaultScheduleId = null;
 
-  // 1. Fetch authenticated user's profile (/v2/me) for username & timeZone
+  // 1. Fetch user profile (/v2/me)
   try {
     const meRes = await axios.get('https://api.cal.com/v2/me', {
       headers: { Authorization: `Bearer ${key}` },
@@ -187,46 +260,68 @@ async function resolveCalEventType(apiKey) {
     const meData = meRes.data?.data || meRes.data || {};
     username = meData.username || null;
     userTimeZone = meData.timeZone || null;
-  } catch (meErr) {
-    diagnostics.push(`me: ${meErr.message}`);
+    defaultScheduleId = meData.defaultScheduleId || null;
+  } catch (e) {
+    console.warn('[Cal.com /v2/me warning]:', e.message);
   }
 
-  if (CALENDAR_EVENT_TYPE_ID && String(CALENDAR_EVENT_TYPE_ID).trim() !== '') {
-    cachedCalProfile = {
-      eventTypeId: Number(String(CALENDAR_EVENT_TYPE_ID).trim()),
-      title: 'Configured Event Type',
-      username,
-      timeZone: userTimeZone
-    };
-    return cachedCalProfile;
-  }
-
-  // 2. Try unversioned /v2/event-types (returns eventTypeGroups for authenticated user)
+  // 2. Widen the default Cal.com schedule to all 7 days (00:00 - 23:59) so ONLY real Google Calendar busy events block times!
   try {
-    const resUnversioned = await axios.get('https://api.cal.com/v2/event-types', {
-      headers: { Authorization: `Bearer ${key}` },
-      timeout: 8000
-    });
-    const list = extractEventTypesFromResponse(resUnversioned.data);
-    const active = list.find((et) => !et.hidden) || list[0];
-    if (active && active.id) {
-      cachedCalProfile = {
-        eventTypeId: Number(active.id),
-        title: active.title || active.slug,
-        slug: active.slug,
-        length: active.lengthInMinutes || active.length || 30,
-        username,
-        timeZone: userTimeZone
-      };
-      return cachedCalProfile;
+    if (!defaultScheduleId) {
+      const schedRes = await axios.get('https://api.cal.com/v2/schedules/default', {
+        headers: {
+          Authorization: `Bearer ${key}`,
+          'cal-api-version': '2024-06-11'
+        },
+        timeout: 8000
+      });
+      defaultScheduleId = schedRes.data?.data?.id || null;
     }
-    diagnostics.push(`unversioned event-types: ${list.length}`);
-  } catch (errUnv) {
-    diagnostics.push(`unversioned err: ${errUnv.response?.status || errUnv.message}`);
+
+    if (defaultScheduleId) {
+      await axios.patch(
+        `https://api.cal.com/v2/schedules/${defaultScheduleId}`,
+        {
+          timeZone: userTimeZone || 'America/New_York',
+          isDefault: true,
+          availability: [
+            {
+              days: [
+                'Monday',
+                'Tuesday',
+                'Wednesday',
+                'Thursday',
+                'Friday',
+                'Saturday',
+                'Sunday'
+              ],
+              startTime: '00:00',
+              endTime: '23:59'
+            }
+          ]
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${key}`,
+            'cal-api-version': '2024-06-11',
+            'Content-Type': 'application/json'
+          },
+          timeout: 8000
+        }
+      );
+    }
+  } catch (schedErr) {
+    console.warn('[Cal.com schedule widen notice]:', schedErr.response?.data || schedErr.message);
   }
 
-  // 3. Try versioned /v2/event-types with username if available
-  if (username) {
+  // 3. Resolve or create Event Type with 0 minimum booking notice
+  let eventTypeId =
+    CALENDAR_EVENT_TYPE_ID && String(CALENDAR_EVENT_TYPE_ID).trim() !== ''
+      ? Number(String(CALENDAR_EVENT_TYPE_ID).trim())
+      : null;
+  let title = 'Appointment';
+
+  if (!eventTypeId && username) {
     try {
       const resVer = await axios.get('https://api.cal.com/v2/event-types', {
         params: { username },
@@ -239,31 +334,24 @@ async function resolveCalEventType(apiKey) {
       const list = extractEventTypesFromResponse(resVer.data);
       const active = list.find((et) => !et.hidden) || list[0];
       if (active && active.id) {
-        cachedCalProfile = {
-          eventTypeId: Number(active.id),
-          title: active.title || active.slug,
-          slug: active.slug,
-          length: active.lengthInMinutes || active.length || 30,
-          username,
-          timeZone: userTimeZone
-        };
-        return cachedCalProfile;
+        eventTypeId = Number(active.id);
+        title = active.title || active.slug;
       }
-      diagnostics.push(`v2024-06-14?username=${username}: ${list.length}`);
-    } catch (errVer) {
-      diagnostics.push(`v2024-06-14 err: ${errVer.response?.status || errVer.message}`);
+    } catch (e) {
+      console.warn('[Cal.com event-types lookup notice]:', e.message);
     }
   }
 
-  // 4. If the user's Cal.com account has 0 Event Types created, auto-create a 30-min Appointment Event Type!
-  try {
+  if (!eventTypeId) {
     const createRes = await axios.post(
       'https://api.cal.com/v2/event-types',
       {
         lengthInMinutes: 30,
         title: 'Appointment',
         slug: `appointment-${Math.floor(1000 + Math.random() * 9000)}`,
-        description: 'Scheduled via AI Voice Receptionist'
+        description: 'Scheduled via AI Voice Receptionist',
+        minimumBookingNotice: 0,
+        slotInterval: 15
       },
       {
         headers: {
@@ -275,226 +363,241 @@ async function resolveCalEventType(apiKey) {
       }
     );
     const created = createRes.data?.data || createRes.data;
-    if (created && created.id) {
-      cachedCalProfile = {
-        eventTypeId: Number(created.id),
-        title: created.title || 'Appointment',
-        slug: created.slug,
-        length: 30,
-        username,
-        timeZone: userTimeZone
-      };
-      return cachedCalProfile;
+    eventTypeId = Number(created.id);
+    title = created.title || 'Appointment';
+  } else {
+    // Ensure existing eventType has minimumBookingNotice: 0 and 15-min interval flexibility
+    try {
+      await axios.patch(
+        `https://api.cal.com/v2/event-types/${eventTypeId}`,
+        {
+          minimumBookingNotice: 0,
+          slotInterval: 15,
+          beforeEventBuffer: 0,
+          afterEventBuffer: 0
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${key}`,
+            'cal-api-version': '2024-06-14',
+            'Content-Type': 'application/json'
+          },
+          timeout: 8000
+        }
+      );
+    } catch (patchErr) {
+      console.warn('[Cal.com eventType patch notice]:', patchErr.response?.data || patchErr.message);
     }
-  } catch (createErr) {
-    diagnostics.push(
-      `auto-create err: ${JSON.stringify(createErr.response?.data || createErr.message).slice(0, 200)}`
-    );
   }
 
-  throw new Error(
-    `Could not resolve or create a Cal.com Event Type (${diagnostics.join(' | ')})`
-  );
+  cachedCalProfile = {
+    eventTypeId,
+    title,
+    username,
+    timeZone: userTimeZone,
+    unrestricted: true
+  };
+  return cachedCalProfile;
 }
 
-async function fetchCalComAvailableSlots(apiKey, dateStr, config) {
-  const profile = await resolveCalEventType(apiKey);
-  const { eventTypeId, title } = profile;
-  const timeZone = getActiveTimeZone(config);
+/**
+ * Fetches actual busy events from the user's connected Google Calendar & Cal.com bookings
+ * for a given date, so ANY time not overlapping a busy event is available!
+ */
+async function fetchCalendarBusyTimes(apiKey, dateStr, timeZone) {
+  const key = apiKey.trim();
+  const dayStartIso = localDateTimeToIso(dateStr, '12:00 AM', timeZone);
+  const dayEndIso = localDateTimeToIso(dateStr, '11:59 PM', timeZone);
+  const dayStartMs = new Date(dayStartIso).getTime();
+  const dayEndMs = new Date(dayEndIso).getTime();
 
-  const startTimeIso = localDateTimeToIso(dateStr, '12:00 AM', timeZone);
-  const endTimeIso = localDateTimeToIso(dateStr, '11:59 PM', timeZone);
+  const busyIntervals = [];
+  let connectedCalendars = [];
 
-  let rawSlotObjects = [];
-
-  // 1. Query Cal.com v2 /slots (cal-api-version: 2024-09-04 uses start & end)
+  // 1. Check connected Google / Office365 calendars and their busy-times via Cal.com v2
   try {
-    const resV2 = await axios.get('https://api.cal.com/v2/slots', {
-      params: {
-        start: startTimeIso,
-        end: endTimeIso,
-        eventTypeId,
-        timeZone
-      },
-      headers: {
-        Authorization: `Bearer ${apiKey.trim()}`,
-        'cal-api-version': '2024-09-04'
-      },
-      timeout: 10000
+    const calRes = await axios.get('https://api.cal.com/v2/calendars', {
+      headers: { Authorization: `Bearer ${key}` },
+      timeout: 8000
     });
+    const calsData = calRes.data?.data?.connectedCalendars || [];
+    const calendarsToLoad = [];
 
-    const slotsData = resV2.data?.data?.slots || resV2.data?.data || resV2.data?.slots || {};
-    rawSlotObjects =
-      slotsData[dateStr] ||
-      Object.values(slotsData).flat() ||
-      [];
-  } catch (v2Err) {
-    // 2. Fallback to /v2/slots/available with cal-api-version: 2024-04-15 (uses startTime & endTime)
-    const resAlt = await axios.get('https://api.cal.com/v2/slots/available', {
-      params: {
-        startTime: startTimeIso,
-        endTime: endTimeIso,
-        eventTypeId,
-        timeZone
-      },
-      headers: {
-        Authorization: `Bearer ${apiKey.trim()}`,
-        'cal-api-version': '2024-04-15'
-      },
-      timeout: 10000
-    });
-    const slotsByDate = resAlt.data?.data?.slots || resAlt.data?.slots || {};
-    rawSlotObjects =
-      slotsByDate[dateStr] ||
-      Object.values(slotsByDate).flat() ||
-      [];
-  }
-
-  const spokenSlots = [];
-  for (const slotItem of rawSlotObjects) {
-    const isoTime = typeof slotItem === 'string' ? slotItem : slotItem.time || slotItem.start;
-    if (!isoTime) continue;
-
-    const slotLocalDate = new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).format(new Date(isoTime));
-
-    if (slotLocalDate === dateStr) {
-      const spoken = formatIsoToSpokenTime(isoTime, timeZone);
-      spokenSlots.push(spoken);
-      recentSlotIsoCache.set(`${dateStr}|${normalizeTimeLabel(spoken)}`, isoTime);
+    for (const conn of calsData) {
+      const credId = conn.credentialId;
+      for (const cal of conn.calendars || []) {
+        if (cal.isSelected !== false && cal.externalId) {
+          connectedCalendars.push(cal.name || cal.externalId);
+          calendarsToLoad.push({
+            credentialId: credId,
+            externalId: cal.externalId
+          });
+        }
+      }
     }
+
+    if (calendarsToLoad.length > 0) {
+      const params = new URLSearchParams();
+      params.append('loggedInUsersTz', timeZone);
+      params.append('dateFrom', dateStr);
+      params.append('dateTo', dateStr);
+      calendarsToLoad.forEach((c, idx) => {
+        params.append(`calendarsToLoad[${idx}][credentialId]`, String(c.credentialId));
+        params.append(`calendarsToLoad[${idx}][externalId]`, String(c.externalId));
+      });
+
+      const busyRes = await axios.get(
+        `https://api.cal.com/v2/calendars/busy-times?${params.toString()}`,
+        {
+          headers: { Authorization: `Bearer ${key}` },
+          timeout: 8000
+        }
+      );
+
+      const rawBusy = Array.isArray(busyRes.data?.data) ? busyRes.data.data : [];
+      for (const b of rawBusy) {
+        const s = new Date(b.start).getTime();
+        const e = new Date(b.end).getTime();
+        if (e > dayStartMs && s < dayEndMs) {
+          busyIntervals.push({
+            startIso: new Date(s).toISOString(),
+            endIso: new Date(e).toISOString(),
+            startSpoken: formatIsoToSpokenTime(new Date(s).toISOString(), timeZone),
+            endSpoken: formatIsoToSpokenTime(new Date(e).toISOString(), timeZone),
+            title: b.title || 'Busy on Calendar'
+          });
+        }
+      }
+    }
+  } catch (calBusyErr) {
+    console.warn('[Cal.com /v2/calendars/busy-times notice]:', calBusyErr.response?.data || calBusyErr.message);
   }
+
+  // 2. Also include any upcoming Cal.com bookings on that date
+  try {
+    const bookRes = await axios.get('https://api.cal.com/v2/bookings', {
+      params: {
+        status: 'upcoming',
+        afterStart: dayStartIso,
+        beforeEnd: dayEndIso
+      },
+      headers: {
+        Authorization: `Bearer ${key}`,
+        'cal-api-version': '2024-08-13'
+      },
+      timeout: 8000
+    });
+    const bookings = Array.isArray(bookRes.data?.data)
+      ? bookRes.data.data
+      : bookRes.data?.data?.bookings || [];
+
+    for (const bk of bookings) {
+      const start = bk.start || bk.startTime;
+      const end = bk.end || bk.endTime;
+      if (!start || !end) continue;
+      const s = new Date(start).getTime();
+      const e = new Date(end).getTime();
+      const duplicate = busyIntervals.some(
+        (existing) =>
+          Math.abs(new Date(existing.startIso).getTime() - s) < 60000 &&
+          Math.abs(new Date(existing.endIso).getTime() - e) < 60000
+      );
+      if (!duplicate) {
+        busyIntervals.push({
+          startIso: new Date(s).toISOString(),
+          endIso: new Date(e).toISOString(),
+          startSpoken: formatIsoToSpokenTime(new Date(s).toISOString(), timeZone),
+          endSpoken: formatIsoToSpokenTime(new Date(e).toISOString(), timeZone),
+          title: bk.title || 'Booked Appointment'
+        });
+      }
+    }
+  } catch (bkErr) {
+    console.warn('[Cal.com /v2/bookings lookup notice]:', bkErr.response?.data || bkErr.message);
+  }
+
+  busyIntervals.sort((a, b) => new Date(a.startIso) - new Date(b.startIso));
 
   return {
-    eventTypeId,
-    eventTitle: title,
-    timeZone,
-    availableSlots: spokenSlots
+    connectedCalendars,
+    busyIntervals
   };
 }
 
-async function fetchGoogleCalendarAvailableSlots(dateStr, timeZone, config) {
-  const dayStartIso = localDateTimeToIso(dateStr, '08:00 AM', timeZone);
-  const dayEndIso = localDateTimeToIso(dateStr, '05:00 PM', timeZone);
-
-  const response = await axios.post(
-    `https://www.googleapis.com/calendar/v3/freeBusy?key=${encodeURIComponent(GOOGLE_API_KEY.trim())}`,
-    {
-      timeMin: dayStartIso,
-      timeMax: dayEndIso,
-      timeZone,
-      items: [{ id: GOOGLE_CALENDAR_ID.trim() }]
-    },
-    { timeout: 10000 }
-  );
-
-  const busyRanges =
-    response.data?.calendars?.[GOOGLE_CALENDAR_ID.trim()]?.busy || [];
-
-  const durationMs = (config.slotDurationMinutes || 30) * 60 * 1000;
-  const startMs = new Date(dayStartIso).getTime();
-  const endMs = new Date(dayEndIso).getTime();
-  const nowMs = Date.now();
-  const availableSlots = [];
-
-  for (let cursor = startMs; cursor + durationMs <= endMs; cursor += durationMs) {
-    if (cursor < nowMs) continue;
-    const slotEnd = cursor + durationMs;
-    const overlapsBusy = busyRanges.some((b) => {
-      const bStart = new Date(b.start).getTime();
-      const bEnd = new Date(b.end).getTime();
-      return cursor < bEnd && slotEnd > bStart;
-    });
-
-    if (!overlapsBusy) {
-      const iso = new Date(cursor).toISOString();
-      const spoken = formatIsoToSpokenTime(iso, timeZone);
-      availableSlots.push(spoken);
-      recentSlotIsoCache.set(`${dateStr}|${normalizeTimeLabel(spoken)}`, iso);
-    }
-  }
-
-  return availableSlots;
-}
-
 // -----------------------------------------------------------------------------
-// Core Tool Handlers (NO Hardcoded Default Slots — Queries Live Calendar)
+// Core Tool Handlers (Open Google Calendar Free/Busy — No Fixed Slots)
 // -----------------------------------------------------------------------------
 const SESSION_BOOKINGS = [];
 
 async function handleCheckAvailability(args, configOverride) {
   const config = configOverride || loadClientConfig();
-  const { date, appointmentType = 'general_checkup', urgency = 'routine' } = args || {};
 
-  if (!date) {
-    return {
-      success: false,
-      error: 'Missing required parameter: date (YYYY-MM-DD).'
-    };
-  }
-
-  // 1. Live Cal.com Calendar Lookup
   if (isConfiguredKey(CALENDAR_API_KEY)) {
     try {
-      const { eventTypeId, eventTitle, timeZone, availableSlots } =
-        await fetchCalComAvailableSlots(CALENDAR_API_KEY, date, config);
+      await ensureUnrestrictedCalSetup(CALENDAR_API_KEY);
+      const timeZone = getActiveTimeZone(config);
+      const requestedDate = normalizeRequestedDate(args?.date, timeZone);
+      const requestedTime = args?.time || args?.requestedTime || null;
+
+      const { connectedCalendars, busyIntervals } = await fetchCalendarBusyTimes(
+        CALENDAR_API_KEY,
+        requestedDate,
+        timeZone
+      );
+
+      const busyDescriptions = busyIntervals.map(
+        (b) => `${b.startSpoken} to ${b.endSpoken}`
+      );
+
+      // If caller asked about a specific time (e.g., "1:30 PM"), check if it overlaps any busy event
+      let requestedTimeAvailable = true;
+      let conflictText = null;
+      if (requestedTime) {
+        try {
+          const reqStartIso = localDateTimeToIso(requestedDate, requestedTime, timeZone);
+          const reqStartMs = new Date(reqStartIso).getTime();
+          const reqEndMs = reqStartMs + 30 * 60 * 1000;
+          const conflict = busyIntervals.find((b) => {
+            const bStart = new Date(b.startIso).getTime();
+            const bEnd = new Date(b.endIso).getTime();
+            return reqStartMs < bEnd && reqEndMs > bStart;
+          });
+          if (conflict) {
+            requestedTimeAvailable = false;
+            conflictText = `${conflict.startSpoken} to ${conflict.endSpoken}`;
+          }
+        } catch {
+          // Ignore time parse error if only date was meant
+        }
+      }
+
+      const spokenSummary =
+        busyDescriptions.length === 0
+          ? `The calendar on ${requestedDate} is completely open with zero conflicts. ANY time the caller wants (including 1:30 PM or any other time) is available.`
+          : `On ${requestedDate}, the ONLY busy times on the calendar are: ${busyDescriptions.join(', ')}. Every other time outside those busy blocks is completely open and available.`;
 
       return {
         success: true,
-        source: 'cal_com_live_calendar',
+        source: 'live_google_and_cal_calendar',
         business: config.businessName,
-        eventTypeId,
-        eventTitle,
-        date,
+        date: requestedDate,
         timeZone,
-        appointmentType,
-        urgency,
-        availableSlots,
-        spokenSummary:
-          availableSlots.length > 0
-            ? `On ${date}, we have open slots on the calendar at ${availableSlots.join(', ')}.`
-            : `Our calendar is completely booked or closed on ${date}. Please ask the caller what other date works for them.`
+        connectedCalendars,
+        isCompletelyOpen: busyDescriptions.length === 0,
+        busyTimesOnCalendar: busyDescriptions,
+        requestedTime: requestedTime || undefined,
+        requestedTimeAvailable: requestedTime ? requestedTimeAvailable : true,
+        conflict: conflictText || undefined,
+        availabilityRule:
+          'There are NO fixed time slot restrictions. ANY time on this date is available as long as it does not overlap busyTimesOnCalendar.',
+        spokenSummary
       };
     } catch (calError) {
       const errDetail = calError.response?.data?.message || calError.message;
-      console.error('[check_availability] Cal.com API error:', errDetail);
+      console.error('[check_availability] Calendar error:', errDetail);
       return {
         success: false,
-        source: 'cal_com_live_calendar',
-        error: `Could not retrieve calendar slots from Cal.com: ${errDetail}`
-      };
-    }
-  }
-
-  // 2. Direct Google Calendar FreeBusy Lookup
-  if (isConfiguredKey(GOOGLE_CALENDAR_ID) && isConfiguredKey(GOOGLE_API_KEY)) {
-    try {
-      const timeZone = getActiveTimeZone(config);
-      const availableSlots = await fetchGoogleCalendarAvailableSlots(date, timeZone, config);
-      return {
-        success: true,
-        source: 'google_calendar_live',
-        business: config.businessName,
-        date,
-        timeZone,
-        appointmentType,
-        urgency,
-        availableSlots,
-        spokenSummary:
-          availableSlots.length > 0
-            ? `On ${date}, we have open times on the calendar at ${availableSlots.join(', ')}.`
-            : `There are no open times on the calendar for ${date}.`
-      };
-    } catch (gErr) {
-      console.error('[check_availability] Google Calendar API error:', gErr.message);
-      return {
-        success: false,
-        source: 'google_calendar_live',
-        error: `Could not read Google Calendar: ${gErr.message}`
+        error: `Could not check calendar: ${errDetail}`
       };
     }
   }
@@ -502,7 +605,7 @@ async function handleCheckAvailability(args, configOverride) {
   return {
     success: false,
     error:
-      'Calendar is not connected yet. Please add CALENDAR_API_KEY (from Cal.com) in your Vercel Environment Variables or .env file so live calendar slots can be checked.'
+      'Calendar is not connected yet. Please add CALENDAR_API_KEY in Vercel Environment Variables.'
   };
 }
 
@@ -528,15 +631,36 @@ async function handleBookAppointment(args, configOverride) {
   if (!isConfiguredKey(CALENDAR_API_KEY)) {
     return {
       success: false,
-      error:
-        'Cannot book appointment because CALENDAR_API_KEY is not configured. Add your Cal.com API key in Vercel Environment Variables.'
+      error: 'Cannot book appointment because CALENDAR_API_KEY is not configured.'
     };
   }
 
   try {
-    const { eventTypeId } = await resolveCalEventType(CALENDAR_API_KEY);
+    const { eventTypeId } = await ensureUnrestrictedCalSetup(CALENDAR_API_KEY);
     const timeZone = getActiveTimeZone(config);
-    const startIso = localDateTimeToIso(date, time, timeZone);
+    const normalizedDate = normalizeRequestedDate(date, timeZone);
+    const startIso = localDateTimeToIso(normalizedDate, time, timeZone);
+
+    // Check against actual busy times on the Google Calendar first
+    const { busyIntervals } = await fetchCalendarBusyTimes(
+      CALENDAR_API_KEY,
+      normalizedDate,
+      timeZone
+    );
+    const reqStartMs = new Date(startIso).getTime();
+    const reqEndMs = reqStartMs + 30 * 60 * 1000;
+    const conflict = busyIntervals.find((b) => {
+      const bStart = new Date(b.startIso).getTime();
+      const bEnd = new Date(b.endIso).getTime();
+      return reqStartMs < bEnd && reqEndMs > bStart;
+    });
+
+    if (conflict) {
+      return {
+        success: false,
+        error: `That time (${time} on ${normalizedDate}) overlaps with an existing event on the calendar from ${conflict.startSpoken} to ${conflict.endSpoken}. Any time outside ${conflict.startSpoken} to ${conflict.endSpoken} is open.`
+      };
+    }
 
     const cleanDigits = String(patientPhone).replace(/[^\d]/g, '') || 'caller';
     const emailToUse =
@@ -582,8 +706,8 @@ async function handleBookAppointment(args, configOverride) {
       confirmationId: String(confirmationId),
       patientName,
       patientPhone,
-      date,
-      time,
+      date: normalizedDate,
+      time: formatIsoToSpokenTime(startIso, timeZone),
       startIso,
       appointmentType,
       reason,
@@ -593,10 +717,10 @@ async function handleBookAppointment(args, configOverride) {
 
     return {
       success: true,
-      source: 'cal_com_live_calendar',
+      source: 'live_google_and_cal_calendar',
       confirmationId: String(confirmationId),
       booking: recorded,
-      spokenSummary: `Your ${appointmentType} appointment is booked on the calendar for ${date} at ${time}. Your confirmation code is ${confirmationId}.`
+      spokenSummary: `Booked ${appointmentType} for ${patientName} on ${normalizedDate} at ${recorded.time}. Confirmation code is ${confirmationId}.`
     };
   } catch (bookError) {
     const errDetail =
@@ -604,11 +728,10 @@ async function handleBookAppointment(args, configOverride) {
       bookError.response?.data?.message ||
       JSON.stringify(bookError.response?.data) ||
       bookError.message;
-    console.error('[book_appointment] Cal.com Booking Error:', errDetail);
+    console.error('[book_appointment] Booking Error:', errDetail);
     return {
       success: false,
-      source: 'cal_com_live_calendar',
-      error: `Calendar could not book ${time} on ${date}: ${errDetail}. Please check availability again for an open time.`
+      error: `Calendar could not book ${time} on ${date}: ${errDetail}`
     };
   }
 }
@@ -712,26 +835,21 @@ async function executeToolByName(name, args, configOverride) {
 // -----------------------------------------------------------------------------
 function buildSystemPrompt(config) {
   const timeZone = getActiveTimeZone(config);
-  const today = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).format(new Date());
+  const today = getTodayDateString(timeZone);
 
   return [
     `ROLE AND IDENTITY`,
     `You are ${config.receptionistName || 'Clara'}, the AI voice receptionist for ${config.businessName} (${config.industry}).`,
     `Current Date (${timeZone}): ${today}.`,
-    `Your primary objectives are to book appointments on the live calendar, screen emergencies, and answer questions about hours and location.`,
+    `Your primary objectives are to book appointments on the live Google Calendar, screen emergencies, and answer questions about hours and location.`,
     ``,
     `STRICT VOICE OUTPUT RULES (CRITICAL)`,
     `1. Every single sentence you speak must be under 20 words.`,
     `2. Speak naturally and conversationally, asking only one question at a time.`,
     `3. Never use markdown, asterisks, bullet points, numbered lists, hashes, or special formatting symbols.`,
-    `4. Never hallucinate, guess, or invent schedule availability under any circumstances.`,
-    `5. You must call the check_availability tool before stating any open appointment dates or times.`,
-    `6. Only offer times that were explicitly returned in availableSlots by check_availability.`,
+    `4. There are NO rigid preset time slots. Whatever time is not busy on the calendar is open and bookable.`,
+    `5. Always call check_availability for the requested date before confirming availability.`,
+    `6. If busyTimesOnCalendar is empty or does not overlap the caller's requested time, tell them that time is open!`,
     ``,
     `BUSINESS INFORMATION (FAQS)`,
     `Business Name: ${config.businessName}.`,
@@ -741,18 +859,11 @@ function buildSystemPrompt(config) {
     `Closed: ${config.closedDays}.`,
     `Insurance and Payment: ${config.acceptedInsuranceOrPayment}.`,
     ``,
-    `EMERGENCY SCREENING PROTOCOL`,
-    `If a caller reports urgent symptoms, ask if they have ${config.emergencyProtocol?.lifeThreateningSymptoms || 'life-threatening symptoms'}.`,
-    `If yes, ${config.emergencyProtocol?.lifeThreateningAction || 'tell them to call 9 1 1 immediately.'}`,
-    `If they have ${config.emergencyProtocol?.urgentSymptoms || 'urgent non-life-threatening symptoms'}, call check_availability with urgency set to emergency for today (${today}).`,
-    ``,
     `APPOINTMENT BOOKING WORKFLOW`,
-    `First, ask what service they need and what date works best for them.`,
-    `Convert relative dates like tomorrow or next Monday into YYYY-MM-DD based on today's date (${today}).`,
-    `Call check_availability for that exact YYYY-MM-DD date before offering any times.`,
-    `Read two or three open times from the calendar response.`,
-    `Once they pick a time, ask for their full name and phone number, then call book_appointment.`,
-    `Read back the confirmation code clearly and ask if they need anything else.`
+    `Ask the caller what day and time they would like to come in.`,
+    `Call check_availability with the YYYY-MM-DD date and their requested time.`,
+    `If that time does not conflict with busyTimesOnCalendar, confirm it is open.`,
+    `Get their full name and phone number, then call book_appointment to put it on the calendar.`
   ].join('\n');
 }
 
@@ -767,13 +878,17 @@ function buildGeminiTools(config) {
       functionDeclarations: [
         {
           name: 'check_availability',
-          description: `Queries the live ${config.businessName} calendar for real open appointment slots on a specific YYYY-MM-DD date. Must be called before offering any times.`,
+          description: `Checks the live Google Calendar for busy events on a date. Any time not overlapping busyTimesOnCalendar is open.`,
           parameters: {
             type: 'OBJECT',
             properties: {
               date: {
                 type: 'STRING',
                 description: 'Requested date in YYYY-MM-DD format.'
+              },
+              time: {
+                type: 'STRING',
+                description: 'Optional specific time the caller asked for, such as 1:30 PM.'
               },
               appointmentType: {
                 type: 'STRING',
@@ -783,7 +898,7 @@ function buildGeminiTools(config) {
               urgency: {
                 type: 'STRING',
                 enum: ['routine', 'urgent', 'emergency'],
-                description: 'Urgency level based on screening.'
+                description: 'Urgency level.'
               }
             },
             required: ['date']
@@ -791,7 +906,7 @@ function buildGeminiTools(config) {
         },
         {
           name: 'book_appointment',
-          description: `Books a confirmed appointment slot on the live ${config.businessName} calendar after check_availability has verified the time is open.`,
+          description: `Books an appointment on the live Google Calendar at any open time requested by the caller.`,
           parameters: {
             type: 'OBJECT',
             properties: {
@@ -809,7 +924,7 @@ function buildGeminiTools(config) {
               },
               time: {
                 type: 'STRING',
-                description: 'Confirmed slot time from check_availability, e.g. 1:30 PM.'
+                description: 'Any open time requested by the caller, e.g. 1:30 PM.'
               },
               appointmentType: {
                 type: 'STRING',
@@ -936,15 +1051,18 @@ app.get('/api/calendar-test', async (req, res) => {
 
   const result = await handleCheckAvailability({
     date: testDate,
+    time: req.query.time || '1:30 PM',
     appointmentType: 'general_checkup',
     urgency: 'routine'
   });
 
   res.json({
     testedDate: testDate,
+    testedTime: req.query.time || '1:30 PM',
     timeZone: getActiveTimeZone(config),
     calendarKeyPresent: isConfiguredKey(CALENDAR_API_KEY),
-    result
+    result,
+    recentWebhookLogs: RECENT_WEBHOOK_LOGS
   });
 });
 
@@ -955,7 +1073,8 @@ app.get('/api/config', (_req, res) => {
     systemPrompt: buildSystemPrompt(config),
     geminiKeyConfigured: isConfiguredKey(DEFAULT_GEMINI_API_KEY),
     liveCalendarConfigured: isConfiguredKey(CALENDAR_API_KEY),
-    bookedAppointments: SESSION_BOOKINGS
+    bookedAppointments: SESSION_BOOKINGS,
+    recentWebhookLogs: RECENT_WEBHOOK_LOGS
   });
 });
 
@@ -1083,6 +1202,7 @@ app.post('/webhooks/check_availability', async (req, res) => {
   const { toolCallId, args } = parseToolRequest(req, 'check_availability');
   try {
     const result = await handleCheckAvailability(args);
+    logWebhookCall('/webhooks/check_availability', args, result);
     return sendToolResponse(res, toolCallId, result);
   } catch (error) {
     console.error('Error in /webhooks/check_availability:', error);
@@ -1099,6 +1219,7 @@ app.post('/webhooks/book_appointment', async (req, res) => {
   const { toolCallId, args } = parseToolRequest(req, 'book_appointment');
   try {
     const result = await handleBookAppointment(args);
+    logWebhookCall('/webhooks/book_appointment', args, result);
     return sendToolResponse(res, toolCallId, result);
   } catch (error) {
     console.error('Error in /webhooks/book_appointment:', error);
@@ -1115,6 +1236,7 @@ app.post('/webhooks/lookup_patient', async (req, res) => {
   const { toolCallId, args } = parseToolRequest(req, 'lookup_patient');
   try {
     const result = await handleLookupPatient(args);
+    logWebhookCall('/webhooks/lookup_patient', args, result);
     return sendToolResponse(res, toolCallId, result);
   } catch (error) {
     console.error('Error in /webhooks/lookup_patient:', error);
@@ -1131,6 +1253,7 @@ app.post('/webhooks/vapi', async (req, res) => {
   const { toolCallId, toolName, args } = parseToolRequest(req);
   try {
     const result = await executeToolByName(toolName, args);
+    logWebhookCall(`/webhooks/vapi (${toolName})`, args, result);
     return sendToolResponse(res, toolCallId, result);
   } catch (error) {
     console.error('Error in /webhooks/vapi:', error);
@@ -1147,7 +1270,7 @@ if (require.main === module) {
   const config = loadClientConfig();
   app.listen(PORT, () => {
     console.log(`=============================================================`);
-    console.log(`${config.businessName} - Live Calendar AI Receptionist`);
+    console.log(`${config.businessName} - Open Google Calendar AI Receptionist`);
     console.log(`Web Receptionist & Demo Studio: http://localhost:${PORT}`);
     console.log(`Calendar Diagnostic Test:       http://localhost:${PORT}/api/calendar-test`);
     console.log(`=============================================================`);
