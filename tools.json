@@ -1,0 +1,154 @@
+{
+  "platform": "Vapi",
+  "business": "Smith Family Dental",
+  "tools": [
+    {
+      "type": "function",
+      "async": false,
+      "messages": [
+        {
+          "type": "request-start",
+          "content": "Let me check our schedule for that day. One moment please."
+        },
+        {
+          "type": "request-failed",
+          "content": "I am having trouble reaching our scheduling system right now. Could we try another date?"
+        }
+      ],
+      "function": {
+        "name": "check_availability",
+        "description": "Queries the Smith Family Dental calendar for open appointment slots on a specific date. Must be called before offering any appointment times to the caller.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "string",
+              "description": "The requested date to check in YYYY-MM-DD format, for example 2026-11-05."
+            },
+            "appointmentType": {
+              "type": "string",
+              "enum": [
+                "general_checkup",
+                "cleaning",
+                "consultation",
+                "root_canal_or_crown",
+                "emergency_exam"
+              ],
+              "description": "The type of dental visit requested by the patient."
+            },
+            "urgency": {
+              "type": "string",
+              "enum": ["routine", "urgent", "emergency"],
+              "description": "Urgency level based on emergency screening. Use emergency for severe pain, swelling, or dental trauma."
+            }
+          },
+          "required": ["date"]
+        }
+      },
+      "server": {
+        "url": "https://your-ngrok-subdomain.ngrok-free.app/webhooks/check_availability",
+        "timeoutSeconds": 20
+      }
+    },
+    {
+      "type": "function",
+      "async": false,
+      "messages": [
+        {
+          "type": "request-start",
+          "content": "I am locking in that appointment for you right now."
+        },
+        {
+          "type": "request-failed",
+          "content": "I could not complete the booking right now. Let me verify the time and try again."
+        }
+      ],
+      "function": {
+        "name": "book_appointment",
+        "description": "Books a confirmed dental appointment slot on the Smith Family Dental calendar after availability has been verified via check_availability.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "patientName": {
+              "type": "string",
+              "description": "The full first and last name of the patient."
+            },
+            "patientPhone": {
+              "type": "string",
+              "description": "The patient's callback phone number in E.164 or 10-digit format."
+            },
+            "date": {
+              "type": "string",
+              "description": "The confirmed appointment date in YYYY-MM-DD format."
+            },
+            "time": {
+              "type": "string",
+              "description": "The confirmed slot time exactly as returned by check_availability, such as 10:30 AM."
+            },
+            "appointmentType": {
+              "type": "string",
+              "enum": [
+                "general_checkup",
+                "cleaning",
+                "consultation",
+                "root_canal_or_crown",
+                "emergency_exam"
+              ],
+              "description": "The type of dental appointment being booked."
+            },
+            "reason": {
+              "type": "string",
+              "description": "Brief notes on the patient's symptoms or reason for visiting."
+            }
+          },
+          "required": ["patientName", "patientPhone", "date", "time"]
+        }
+      },
+      "server": {
+        "url": "https://your-ngrok-subdomain.ngrok-free.app/webhooks/book_appointment",
+        "timeoutSeconds": 20
+      }
+    },
+    {
+      "type": "function",
+      "async": false,
+      "messages": [
+        {
+          "type": "request-start",
+          "content": "Let me pull up your patient chart. Just a second."
+        },
+        {
+          "type": "request-failed",
+          "content": "I could not access our patient database right now, but I can still help you book with your name and phone number."
+        }
+      ],
+      "function": {
+        "name": "lookup_patient",
+        "description": "Looks up an existing patient record in the Smith Family Dental CRM database using their phone number, full name, or date of birth.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "phone": {
+              "type": "string",
+              "description": "The patient's phone number used to search their chart."
+            },
+            "fullName": {
+              "type": "string",
+              "description": "The patient's full name."
+            },
+            "dob": {
+              "type": "string",
+              "description": "Optional date of birth in YYYY-MM-DD format for verification."
+            }
+          },
+          "required": []
+        }
+      },
+      "server": {
+        "url": "https://your-ngrok-subdomain.ngrok-free.app/webhooks/lookup_patient",
+        "timeoutSeconds": 20
+      }
+    }
+  ]
+}
+

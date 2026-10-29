@@ -1,0 +1,33 @@
+{
+  "businessName": "Smith Family Dental",
+  "industry": "Healthcare / Dental Clinic",
+  "receptionistName": "Clara",
+  "tagline": "24/7 AI Voice & Web Receptionist",
+  "phone": "(555) 234-5600",
+  "address": "742 Evergreen Terrace, Suite 200, Springfield",
+  "landmark": "Directly across the street from Community Memorial Park, with free parking in the rear lot",
+  "hours": "Monday through Friday from 8 AM to 5 PM, and Saturday from 9 AM to 1 PM",
+  "closedDays": "Sundays and major holidays",
+  "acceptedInsuranceOrPayment": "Delta Dental, Cigna, MetLife, Aetna, BlueCross Dental, and all major credit cards",
+  "appointmentTypes": [
+    "general_checkup",
+    "cleaning",
+    "consultation",
+    "root_canal_or_crown",
+    "emergency_exam"
+  ],
+  "emergencyProtocol": {
+    "enabled": true,
+    "lifeThreateningSymptoms": "trouble breathing, difficulty swallowing, uncontrolled bleeding, or high fever with facial swelling",
+    "lifeThreateningAction": "Instruct the caller to hang up immediately and dial 9 1 1 or go to the nearest emergency room.",
+    "urgentSymptoms": "severe tooth pain, a knocked-out tooth, abscess swelling, or a broken crown without life-threatening symptoms",
+    "urgentSlotLabel": "08:15 AM (Emergency Triage)"
+  },
+  "defaultAvailableSlots": [
+    "09:00 AM",
+    "10:30 AM",
+    "02:00 PM",
+    "03:30 PM"
+  ]
+}
+

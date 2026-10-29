@@ -1,0 +1,16 @@
+{
+  "name": "smith-family-dental-voice-backend",
+  "version": "1.0.0",
+  "description": "AI Voice Receptionist Webhook Backend for Smith Family Dental (Vapi + Express)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "axios": "^1.7.9",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  }
+}
+

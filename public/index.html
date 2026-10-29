@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>White-Label AI Voice Receptionist Studio</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-alt: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0284c7;
+      --success: #22c55e;
+      --danger: #ef4444;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(30, 41, 59, 0.85);
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .badge {
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .presets {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+    .btn-preset {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-preset:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #0f172a;
+    }
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      color: #fff;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 360px 1fr 360px;
+      gap: 16px;
+      padding: 16px;
+      flex: 1;
+    }
+    @media (max-width: 1100px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card h2 {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    input, textarea, select {
+      width: 100%;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    textarea { resize: vertical; min-height: 54px; }
+    .chat-box {
+      flex: 1;
+      min-height: 360px;
+      max-height: 500px;
+      overflow-y: auto;
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .msg {
+      max-width: 82%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .msg.agent {
+      background: #1e293b;
+      border: 1px solid #334155;
+      align-self: flex-start;
+    }
+    .msg.user {
+      background: #0284c7;
+      color: #fff;
+      align-self: flex-end;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .btn-mic {
+      background: #ef4444;
+      color: #fff;
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-mic.listening {
+      background: #22c55e;
+      animation: pulse 1.2s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.65; }
+    }
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 240px;
+      overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+    }
+    .log-item {
+      background: #0b1120;
+      border-left: 3px solid var(--accent);
+      padding: 8px 10px;
+      border-radius: 4px;
+    }
+    .booking-item {
+      background: rgba(34, 197, 94, 0.1);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      padding: 10px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .export-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .small-note {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1 id="headerTitle" style="font-size: 18px;">Smith Family Dental — AI Receptionist</h1>
+      <span class="badge">White-Label Client Edition</span>
+    </div>
+    <div class="presets">
+      <button class="btn-preset" onclick="loadPreset('dental')">Dental Clinic Preset</button>
+      <button class="btn-preset" onclick="loadPreset('hvac')">HVAC & Plumbing Preset</button>
+      <button class="btn-preset" onclick="loadPreset('medspa')">MedSpa Preset</button>
+      <button class="btn-preset" onclick="loadPreset('law')">Law Firm Preset</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left Column: White-Label Business Config & Client API Key -->
+    <section class="card">
+      <h2>1. Client Configuration & Key</h2>
+      <p class="small-note">
+        Works 100% in the browser using the client's Gemini API key (no local server required), or via your deployed Vercel cloud backend.
+      </p>
+      <div>
+        <label>Client Gemini API Key (BYOK)</label>
+        <input type="password" id="geminiKey" placeholder="AIzaSy... (or leave blank if set in server .env)" />
+      </div>
+      <div>
+        <label>Business Name</label>
+        <input type="text" id="businessName" value="Smith Family Dental" oninput="syncTitle()" />
+      </div>
+      <div>
+        <label>Industry</label>
+        <input type="text" id="industry" value="Healthcare / Dental Clinic" />
+      </div>
+      <div>
+        <label>Receptionist Name</label>
+        <input type="text" id="receptionistName" value="Clara" />
+      </div>
+      <div>
+        <label>Address & Landmark</label>
+        <input type="text" id="address" value="742 Evergreen Terrace, Suite 200, Springfield (Across from Memorial Park)" />
+      </div>
+      <div>
+        <label>Business Hours</label>
+        <input type="text" id="hours" value="Mon-Fri 8 AM to 5 PM, Sat 9 AM to 1 PM" />
+      </div>
+      <div>
+        <label>Services / Appointment Types (comma-separated)</label>
+        <input type="text" id="services" value="general_checkup, cleaning, consultation, root_canal_or_crown, emergency_exam" />
+      </div>
+      <div>
+        <label>Emergency Triage Rule</label>
+        <textarea id="emergencyRule">Screen for trouble breathing, swallowing, or uncontrolled bleeding (direct to 911). For severe pain or broken tooth, offer the 08:15 AM Emergency Triage slot.</textarea>
+      </div>
+      <div class="export-row">
+        <button class="btn-preset" onclick="exportClientPackage()">Download Client Config & Vapi JSON</button>
+        <button class="btn-preset" onclick="resetConversation()">Reset Call</button>
+      </div>
+    </section>
+
+    <!-- Center Column: Live Voice & Chat Receptionist -->
+    <section class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2>2. Live Voice & Chat Receptionist</h2>
+        <label style="display:flex; align-items:center; gap:6px; margin:0; cursor:pointer;">
+          <input type="checkbox" id="ttsToggle" checked style="width:auto;" /> Speak Responses Aloud
+        </label>
+      </div>
+
+      <div id="chatBox" class="chat-box"></div>
+
+      <div class="controls">
+        <button id="micBtn" class="btn-mic" onclick="toggleMic()">
+          <span id="micLabel">Speak</span>
+        </button>
+        <input
+          type="text"
+          id="userInput"
+          placeholder="Say or type: 'What slots are open tomorrow for a cleaning?'..."
+          onkeydown="if(event.key==='Enter') sendUserMessage()"
+        />
+        <button class="btn-primary" onclick="sendUserMessage()">Send</button>
+      </div>
+      <p class="small-note">
+        Strict guardrails enforced: under 20 words per sentence, zero markdown, and mandatory <code>check_availability</code> tool verification before quoting any times.
+      </p>
+    </section>
+
+    <!-- Right Column: Real-Time Tool Calls & Live Bookings -->
+    <section class="card">
+      <h2>3. Live Tool Calls & Schedule</h2>
+      <div>
+        <label>Booked Appointments (Session)</label>
+        <div id="bookingsList" class="log-list">
+          <div class="small-note">No appointments booked yet. Ask the receptionist to check availability and book a slot!</div>
+        </div>
+      </div>
+
+      <div style="margin-top: 8px;">
+        <label>Function Call Trace (check_availability / book_appointment / lookup_patient)</label>
+        <div id="toolLogs" class="log-list">
+          <div class="small-note">Waiting for first tool call...</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const PRESETS = {
+      dental: {
+        businessName: 'Smith Family Dental',
+        industry: 'Healthcare / Dental Clinic',
+        receptionistName: 'Clara',
+        address: '742 Evergreen Terrace, Suite 200, Springfield (Across from Memorial Park)',
+        hours: 'Mon-Fri 8 AM to 5 PM, Sat 9 AM to 1 PM',
+        services: 'general_checkup, cleaning, consultation, root_canal_or_crown, emergency_exam',
+        emergencyRule: 'Screen for trouble breathing, swallowing, or uncontrolled bleeding (direct to 911). For severe pain or broken tooth, offer the 08:15 AM Emergency Triage slot.'
+      },
+      hvac: {
+        businessName: 'Apex Heating, Cooling & Plumbing',
+        industry: 'Home Services / HVAC & Plumbing',
+        receptionistName: 'Maya',
+        address: '1200 Industrial Parkway, Serving the Greater Metro Area',
+        hours: 'Mon-Sat 7 AM to 7 PM, 24/7 Emergency Dispatch',
+        services: 'ac_repair, furnace_tuneup, burst_pipe_repair, drain_cleaning, free_estimate',
+        emergencyRule: 'If caller smells gas or carbon monoxide alarm is sounding, tell them to evacuate immediately and call 911. For active water leaks or no heat in freezing weather, offer the 08:15 AM Emergency Dispatch slot.'
+      },
+      medspa: {
+        businessName: 'Lumiere Aesthetics & MedSpa',
+        industry: 'Beauty & Medical Aesthetics',
+        receptionistName: 'Sophie',
+        address: '450 Rodeo Boulevard, Suite 110 (Valet parking available)',
+        hours: 'Tue-Sat 9 AM to 6 PM, Closed Sun-Mon',
+        services: 'hydrafacial, botox_consultation, laser_hair_removal, microneedling, chemical_peel',
+        emergencyRule: 'If a post-procedure client has severe vision changes, blanching skin, or difficulty breathing, instruct them to seek immediate emergency medical care.'
+      },
+      law: {
+        businessName: 'Carter & Associates Law Group',
+        industry: 'Legal Services / Personal Injury & Family Law',
+        receptionistName: 'Elena',
+        address: '800 Courthouse Square, 4th Floor',
+        hours: 'Mon-Fri 8:30 AM to 5:30 PM',
+        services: 'free_case_evaluation, personal_injury_intake, family_law_consultation, document_review',
+        emergencyRule: 'If the caller is in immediate physical danger or calling from an active accident scene, instruct them to call 911 first. For urgent court deadlines tomorrow, offer the 08:15 AM Urgent Attorney Consult slot.'
+      }
+    };
+
+    const MOCK_PATIENTS = [
+      {
+        patientId: 'PT-1001',
+        fullName: 'Sarah Jenkins',
+        phone: '+15552345678',
+        dob: '1988-04-12',
+        notes: 'Returning VIP client'
+      },
+      {
+        patientId: 'PT-1002',
+        fullName: 'Michael Torres',
+        phone: '+15558765432',
+        dob: '1979-09-25',
+        notes: 'Prefers morning slots'
+      }
+    ];
+
+    let bookedAppointments = [];
+    let conversationContents = [];
+    let recognition = null;
+    let isListening = false;
+
+    function getActiveConfig() {
+      const services = document.getElementById('services').value
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean);
+      return {
+        businessName: document.getElementById('businessName').value.trim(),
+        industry: document.getElementById('industry').value.trim(),
+        receptionistName: document.getElementById('receptionistName').value.trim(),
+        address: document.getElementById('address').value.trim(),
+        landmark: document.getElementById('address').value.trim(),
+        hours: document.getElementById('hours').value.trim(),
+        closedDays: 'Sundays and major holidays',
+        acceptedInsuranceOrPayment: 'All major credit cards and standard plans accepted',
+        appointmentTypes: services.length ? services : ['consultation'],
+        emergencyProtocol: {
+          enabled: true,
+          lifeThreateningSymptoms: document.getElementById('emergencyRule').value.trim(),
+          lifeThreateningAction: 'Follow the emergency triage rule strictly.',
+          urgentSymptoms: 'Urgent same-day need',
+          urgentSlotLabel: '08:15 AM (Emergency Priority)'
+        },
+        defaultAvailableSlots: ['09:00 AM', '10:30 AM', '02:00 PM', '03:30 PM']
+      };
+    }
+
+    function syncTitle() {
+      const cfg = getActiveConfig();
+      document.getElementById('headerTitle').textContent = `${cfg.businessName} — AI Receptionist`;
+    }
+
+    function loadPreset(key) {
+      const p = PRESETS[key];
+      if (!p) return;
+      document.getElementById('businessName').value = p.businessName;
+      document.getElementById('industry').value = p.industry;
+      document.getElementById('receptionistName').value = p.receptionistName;
+      document.getElementById('address').value = p.address;
+      document.getElementById('hours').value = p.hours;
+      document.getElementById('services').value = p.services;
+      document.getElementById('emergencyRule').value = p.emergencyRule;
+      syncTitle();
+      resetConversation();
+    }
+
+    function appendMessage(role, text) {
+      const box = document.getElementById('chatBox');
+      const div = document.createElement('div');
+      div.className = `msg ${role}`;
+      div.textContent = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+
+      if (role === 'agent' && document.getElementById('ttsToggle').checked && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.rate = 1.03;
+        window.speechSynthesis.speak(utter);
+      }
+    }
+
+    function logToolExecution(name, args, result) {
+      const container = document.getElementById('toolLogs');
+      if (container.querySelector('.small-note')) container.innerHTML = '';
+      const item = document.createElement('div');
+      item.className = 'log-item';
+      item.textContent = `${name}(${JSON.stringify(args)}) -> ${JSON.stringify(result)}`;
+      container.prepend(item);
+    }
+
+    function renderBookings() {
+      const container = document.getElementById('bookingsList');
+      if (bookedAppointments.length === 0) {
+        container.innerHTML = '<div class="small-note">No appointments booked yet.</div>';
+        return;
+      }
+      container.innerHTML = '';
+      bookedAppointments.forEach(b => {
+        const div = document.createElement('div');
+        div.className = 'booking-item';
+        div.innerHTML = `<strong>${b.confirmationId}</strong> — ${b.patientName}<br/>${b.date} at ${b.time} (${b.appointmentType})<br/>Phone: ${b.patientPhone}`;
+        container.prepend(div);
+      });
+    }
+
+    // In-Browser Fallback Tool Execution (works even when opened as a standalone file without Node.js)
+    function executeLocalTool(name, args, cfg) {
+      if (name === 'check_availability') {
+        const date = args.date || new Date().toISOString().split('T')[0];
+        const taken = bookedAppointments.filter(a => a.date === date).map(a => a.time);
+        const open = cfg.defaultAvailableSlots.filter(s => !taken.includes(s));
+        const slots = args.urgency === 'emergency' ? ['08:15 AM (Emergency Priority)', ...open] : open;
+        return {
+          success: true,
+          business: cfg.businessName,
+          date,
+          availableSlots: slots,
+          spokenSummary: slots.length ? `Open times on ${date}: ${slots.join(', ')}` : `No open slots on ${date}.`
+        };
+      }
+      if (name === 'book_appointment') {
+        const id = `CONF-${Math.floor(100000 + Math.random() * 900000)}`;
+        const booking = {
+          confirmationId: id,
+          patientName: args.patientName,
+          patientPhone: args.patientPhone,
+          date: args.date,
+          time: args.time,
+          appointmentType: args.appointmentType || 'consultation'
+        };
+        bookedAppointments.push(booking);
+        renderBookings();
+        return {
+          success: true,
+          confirmationId: id,
+          booking
+        };
+      }
+      if (name === 'lookup_patient') {
+        const qPhone = (args.phone || '').replace(/[^\d]/g, '');
+        const qName = (args.fullName || '').toLowerCase();
+        const found = MOCK_PATIENTS.find(p =>
+          (qPhone && p.phone.replace(/[^\d]/g, '').endsWith(qPhone.slice(-10))) ||
+          (qName && p.fullName.toLowerCase().includes(qName))
+        );
+        return {
+          success: true,
+          found: Boolean(found),
+          patient: found || null
+        };
+      }
+      return { success: false, error: 'Unknown tool' };
+    }
+
+    function buildClientSystemPrompt(cfg) {
+      const today = new Date().toISOString().split('T')[0];
+      return [
+        `ROLE AND IDENTITY: You are ${cfg.receptionistName}, the AI voice receptionist for ${cfg.businessName} (${cfg.industry}). Today is ${today}.`,
+        `STRICT VOICE OUTPUT RULES:`,
+        `1. Every single sentence you speak must be under 20 words.`,
+        `2. Never use markdown, asterisks, bullet points, or numbered lists.`,
+        `3. Never hallucinate or guess schedule availability. Always call check_availability before stating any times.`,
+        `BUSINESS INFO: Address: ${cfg.address}. Hours: ${cfg.hours}.`,
+        `EMERGENCY PROTOCOL: ${cfg.emergencyProtocol.lifeThreateningSymptoms}`,
+        `BOOKING FLOW: Check availability first, confirm full name and phone number, then call book_appointment and read back the confirmation code.`
+      ].join('\n');
+    }
+
+    function buildClientGeminiTools(cfg) {
+      return [{
+        functionDeclarations: [
+          {
+            name: 'check_availability',
+            description: 'Checks open appointment slots for a specific YYYY-MM-DD date.',
+            parameters: {
+              type: 'OBJECT',
+              properties: {
+                date: { type: 'STRING', description: 'Date in YYYY-MM-DD format.' },
+                appointmentType: { type: 'STRING', description: 'Service type requested.' },
+                urgency: { type: 'STRING', enum: ['routine', 'urgent', 'emergency'] }
+              },
+              required: ['date']
+            }
+          },
+          {
+            name: 'book_appointment',
+            description: 'Books an appointment slot after availability is verified.',
+            parameters: {
+              type: 'OBJECT',
+              properties: {
+                patientName: { type: 'STRING' },
+                patientPhone: { type: 'STRING' },
+                date: { type: 'STRING' },
+                time: { type: 'STRING' },
+                appointmentType: { type: 'STRING' },
+                reason: { type: 'STRING' }
+              },
+              required: ['patientName', 'patientPhone', 'date', 'time']
+            }
+          },
+          {
+            name: 'lookup_patient',
+            description: 'Looks up an existing customer record by phone or fullName.',
+            parameters: {
+              type: 'OBJECT',
+              properties: {
+                phone: { type: 'STRING' },
+                fullName: { type: 'STRING' }
+              }
+            }
+          }
+        ]
+      }];
+    }
+
+    async function runDirectBrowserGemini(apiKey, cfg) {
+      const systemPrompt = buildClientSystemPrompt(cfg);
+      const tools = buildClientGeminiTools(cfg);
+
+      for (let step = 0; step < 3; step++) {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: conversationContents,
+              tools,
+              generationConfig: { temperature: 0.3 }
+            })
+          }
+        );
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error?.message || 'Gemini API request failed');
+        }
+        const modelContent = data.candidates?.[0]?.content;
+        if (!modelContent) return 'Sorry, could you repeat that?';
+        conversationContents.push(modelContent);
+
+        const fnCalls = (modelContent.parts || []).filter(p => p.functionCall).map(p => p.functionCall);
+        if (fnCalls.length === 0) {
+          return (modelContent.parts || []).map(p => p.text || '').join(' ').trim();
+        }
+
+        const responseParts = [];
+        for (const fc of fnCalls) {
+          const result = executeLocalTool(fc.name, fc.args || {}, cfg);
+          logToolExecution(fc.name, fc.args || {}, result);
+          responseParts.push({
+            functionResponse: { name: fc.name, response: result }
+          });
+        }
+        conversationContents.push({ role: 'user', parts: responseParts });
+      }
+      return 'I have updated that for you. How else can I help?';
+    }
+
+    async function sendUserMessage() {
+      const inputEl = document.getElementById('userInput');
+      const text = inputEl.value.trim();
+      if (!text) return;
+      inputEl.value = '';
+
+      appendMessage('user', text);
+      conversationContents.push({ role: 'user', parts: [{ text }] });
+
+      const cfg = getActiveConfig();
+      const apiKey = document.getElementById('geminiKey').value.trim();
+
+      try {
+        // If opened directly via file:// or when an API key is entered in the browser, call Gemini directly
+        if (window.location.protocol === 'file:' || apiKey) {
+          if (!apiKey) {
+            appendMessage('agent', 'Please paste a Gemini API key in the left panel to test directly in the browser.');
+            return;
+          }
+          const reply = await runDirectBrowserGemini(apiKey, cfg);
+          appendMessage('agent', reply);
+          return;
+        }
+
+        // Otherwise call the cloud/Express endpoint
+        const res = await fetch('/api/gemini-agent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: conversationContents,
+            geminiApiKey: apiKey,
+            customConfig: cfg
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Server error');
+
+        conversationContents = data.contents || conversationContents;
+        (data.executedTools || []).forEach(t => logToolExecution(t.name, t.args, t.result));
+        if (Array.isArray(data.bookedAppointments)) {
+          bookedAppointments = data.bookedAppointments;
+          renderBookings();
+        }
+        appendMessage('agent', data.reply);
+      } catch (err) {
+        appendMessage('agent', `Configuration notice: ${err.message}`);
+      }
+    }
+
+    function toggleMic() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        alert('Speech recognition is supported in Chrome and Edge browsers.');
+        return;
+      }
+      if (!recognition) {
+        recognition = new SpeechRecognition();
+        recognition.lang = 'en-US';
+        recognition.interimResults = false;
+        recognition.onresult = (event) => {
+          const transcript = event.results[0][0].transcript;
+          document.getElementById('userInput').value = transcript;
+          sendUserMessage();
+        };
+        recognition.onend = () => {
+          isListening = false;
+          document.getElementById('micBtn').classList.remove('listening');
+          document.getElementById('micLabel').textContent = 'Speak';
+        };
+      }
+      if (isListening) {
+        recognition.stop();
+      } else {
+        isListening = true;
+        document.getElementById('micBtn').classList.add('listening');
+        document.getElementById('micLabel').textContent = 'Listening...';
+        recognition.start();
+      }
+    }
+
+    function exportClientPackage() {
+      const cfg = getActiveConfig();
+      const exportBundle = {
+        client_config: cfg,
+        system_prompt: buildClientSystemPrompt(cfg),
+        gemini_tools: buildClientGeminiTools(cfg)
+      };
+      const blob = new Blob([JSON.stringify(exportBundle, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${cfg.businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-ai-receptionist-bundle.json`;
+      a.click();
+    }
+
+    function resetConversation() {
+      conversationContents = [];
+      document.getElementById('chatBox').innerHTML = '';
+      const cfg = getActiveConfig();
+      appendMessage(
+        'agent',
+        `Thank you for calling ${cfg.businessName}. This is ${cfg.receptionistName}, how can I help you today?`
+      );
+    }
+
+    window.addEventListener('DOMContentLoaded', resetConversation);
+  </script>
+</body>
+</html>
+
