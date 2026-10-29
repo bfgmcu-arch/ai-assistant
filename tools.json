@@ -46,7 +46,7 @@
         }
       },
       "server": {
-        "url": "https://ai-assistant-ten-weld.vercel.app//webhooks/check_availability",
+        "url": "https://ai-assistant-ten-weld.vercel.app/webhooks/check_availability",
         "timeoutSeconds": 20
       }
     },
@@ -151,4 +151,3 @@
     }
   ]
 }
-

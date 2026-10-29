@@ -6,6 +6,7 @@ const express = require('express');
 const axios = require('axios');
 
 const app = express();
+app.use((req, _res, next) => { req.url = req.url.replace(/\/+/g, '/'); next(); });
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
