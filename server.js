@@ -307,12 +307,12 @@ async function fetchCalComAvailableSlots(apiKey, dateStr, config) {
 
   let rawSlotObjects = [];
 
-  // Query Cal.com v2 /slots/available (cal-api-version: 2024-09-04)
+  // 1. Query Cal.com v2 /slots (cal-api-version: 2024-09-04 uses start & end)
   try {
-    const resV2 = await axios.get('https://api.cal.com/v2/slots/available', {
+    const resV2 = await axios.get('https://api.cal.com/v2/slots', {
       params: {
-        startTime: startTimeIso,
-        endTime: endTimeIso,
+        start: startTimeIso,
+        end: endTimeIso,
         eventTypeId,
         timeZone
       },
@@ -323,14 +323,14 @@ async function fetchCalComAvailableSlots(apiKey, dateStr, config) {
       timeout: 10000
     });
 
-    const slotsByDate = resV2.data?.data?.slots || resV2.data?.slots || {};
+    const slotsData = resV2.data?.data?.slots || resV2.data?.data || resV2.data?.slots || {};
     rawSlotObjects =
-      slotsByDate[dateStr] ||
-      Object.values(slotsByDate).flat() ||
+      slotsData[dateStr] ||
+      Object.values(slotsData).flat() ||
       [];
   } catch (v2Err) {
-    // Fallback to /v2/slots with cal-api-version 2024-04-15 if needed
-    const resAlt = await axios.get('https://api.cal.com/v2/slots', {
+    // 2. Fallback to /v2/slots/available with cal-api-version: 2024-04-15 (uses startTime & endTime)
+    const resAlt = await axios.get('https://api.cal.com/v2/slots/available', {
       params: {
         startTime: startTimeIso,
         endTime: endTimeIso,
@@ -338,7 +338,8 @@ async function fetchCalComAvailableSlots(apiKey, dateStr, config) {
         timeZone
       },
       headers: {
-        Authorization: `Bearer ${apiKey.trim()}`
+        Authorization: `Bearer ${apiKey.trim()}`,
+        'cal-api-version': '2024-04-15'
       },
       timeout: 10000
     });
