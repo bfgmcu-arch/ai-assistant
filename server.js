@@ -15,7 +15,7 @@ const CALENDAR_API_BASE_URL = process.env.CALENDAR_API_BASE_URL || 'https://api.
 const CRM_API_KEY = process.env.CRM_API_KEY;
 const CRM_API_BASE_URL = process.env.CRM_API_BASE_URL || 'https://api.example-dental-crm.com/v1';
 const DEFAULT_GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-const DEFAULT_GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const DEFAULT_GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
 
 // Load White-Label Client Configuration
 function loadClientConfig() {
