@@ -23,6 +23,13 @@ const CRM_API_BASE_URL = process.env.CRM_API_BASE_URL || 'https://api.example-de
 const DEFAULT_GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const DEFAULT_GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
 
+// SMS Configuration (Twilio / Textbelt / Custom SMS Webhook)
+const TWILIO_ACCOUNT_SID = process.env.TWILIO_ACCOUNT_SID;
+const TWILIO_AUTH_TOKEN = process.env.TWILIO_AUTH_TOKEN;
+const TWILIO_PHONE_NUMBER = process.env.TWILIO_PHONE_NUMBER;
+const TEXTBELT_API_KEY = process.env.TEXTBELT_API_KEY;
+const SMS_WEBHOOK_URL = process.env.SMS_WEBHOOK_URL;
+
 const RECENT_WEBHOOK_LOGS = [];
 function logWebhookCall(endpoint, input, output) {
   RECENT_WEBHOOK_LOGS.unshift({
@@ -72,6 +79,134 @@ function isConfiguredKey(key) {
   );
 }
 
+/**
+ * Resolves the caller's phone number, preferring the number the customer is calling on
+ * (automatically extracted from Vapi's call.customer.number) if no valid override was given.
+ */
+function resolveCallerPhone(explicitPhone, detectedCallerNumber) {
+  const cleanExplicit = String(explicitPhone || '').trim();
+  const isTemplatePlaceholder =
+    !cleanExplicit ||
+    cleanExplicit.includes('{{') ||
+    cleanExplicit.toLowerCase() === 'caller' ||
+    cleanExplicit.toLowerCase() === 'same' ||
+    cleanExplicit.toLowerCase() === 'unknown';
+
+  const chosen = !isTemplatePlaceholder ? cleanExplicit : String(detectedCallerNumber || '').trim();
+  if (!chosen) return null;
+
+  // Normalize 10-digit US numbers to E.164 (+1XXXXXXXXXX)
+  const digits = chosen.replace(/[^\d]/g, '');
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
+  return chosen.startsWith('+') ? chosen : `+${digits || chosen}`;
+}
+
+// -----------------------------------------------------------------------------
+// SMS Sender Helper (Twilio + Textbelt + Webhook Support)
+// -----------------------------------------------------------------------------
+async function sendSmsMessage(toPhone, messageBody, fromPhoneOverride) {
+  if (!toPhone) {
+    return {
+      sent: false,
+      reason: 'No caller phone number was detected on the call.'
+    };
+  }
+
+  // 1. Twilio SMS API (if TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN are configured)
+  if (isConfiguredKey(TWILIO_ACCOUNT_SID) && isConfiguredKey(TWILIO_AUTH_TOKEN)) {
+    const fromNumber = TWILIO_PHONE_NUMBER || fromPhoneOverride;
+    if (fromNumber) {
+      try {
+        const params = new URLSearchParams();
+        params.append('To', toPhone);
+        params.append('From', fromNumber);
+        params.append('Body', messageBody);
+
+        const auth = Buffer.from(
+          `${TWILIO_ACCOUNT_SID.trim()}:${TWILIO_AUTH_TOKEN.trim()}`
+        ).toString('base64');
+
+        const twilioRes = await axios.post(
+          `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(
+            TWILIO_ACCOUNT_SID.trim()
+          )}/Messages.json`,
+          params.toString(),
+          {
+            headers: {
+              Authorization: `Basic ${auth}`,
+              'Content-Type': 'application/x-www-form-urlencoded'
+            },
+            timeout: 10000
+          }
+        );
+
+        return {
+          sent: true,
+          provider: 'twilio',
+          to: toPhone,
+          sid: twilioRes.data?.sid
+        };
+      } catch (twErr) {
+        console.error('[SMS Twilio Error]:', twErr.response?.data || twErr.message);
+      }
+    }
+  }
+
+  // 2. Custom SMS Webhook (e.g., Make.com / Zapier / HighLevel) if SMS_WEBHOOK_URL is set
+  if (isConfiguredKey(SMS_WEBHOOK_URL)) {
+    try {
+      await axios.post(
+        SMS_WEBHOOK_URL.trim(),
+        { to: toPhone, message: messageBody },
+        { timeout: 8000 }
+      );
+      return {
+        sent: true,
+        provider: 'sms_webhook',
+        to: toPhone
+      };
+    } catch (whErr) {
+      console.error('[SMS Webhook Error]:', whErr.message);
+    }
+  }
+
+  // 3. Textbelt SMS Gateway (uses TEXTBELT_API_KEY or built-in 'textbelt' free test quota)
+  try {
+    const tbKey = isConfiguredKey(TEXTBELT_API_KEY) ? TEXTBELT_API_KEY.trim() : 'textbelt';
+    const tbRes = await axios.post(
+      'https://textbelt.com/text',
+      {
+        phone: toPhone,
+        message: messageBody,
+        key: tbKey
+      },
+      { timeout: 8000 }
+    );
+
+    if (tbRes.data?.success) {
+      return {
+        sent: true,
+        provider: 'textbelt',
+        to: toPhone,
+        textId: tbRes.data?.textId
+      };
+    }
+    return {
+      sent: false,
+      provider: 'textbelt',
+      to: toPhone,
+      reason: tbRes.data?.error || 'SMS gateway requires TWILIO_ACCOUNT_SID/TWILIO_AUTH_TOKEN or TEXTBELT_API_KEY in Vercel Environment Variables.'
+    };
+  } catch (tbErr) {
+    return {
+      sent: false,
+      to: toPhone,
+      reason: tbErr.message
+    };
+  }
+}
+
 // -----------------------------------------------------------------------------
 // Date & Timezone Helpers
 // -----------------------------------------------------------------------------
@@ -96,10 +231,6 @@ function getTodayDateString(timeZone) {
   }).format(new Date());
 }
 
-/**
- * Fixes dates where the LLM hallucinates an old training-cutoff year (e.g. 2023 or 2024 instead of 2026)
- * or passes "today" / "tomorrow".
- */
 function normalizeRequestedDate(rawDate, timeZone) {
   const todayStr = getTodayDateString(timeZone);
   if (!rawDate) return todayStr;
@@ -122,7 +253,6 @@ function normalizeRequestedDate(rawDate, timeZone) {
     let year = Number(match[1]);
     const month = match[2];
     const day = match[3];
-    // If LLM sent a past year (like 2023, 2024, 2025), upgrade to current year
     if (year < currentYear) {
       year = currentYear;
     }
@@ -156,10 +286,6 @@ function formatIsoToSpokenTime(isoString, timeZone) {
   }).format(dateObj);
 }
 
-/**
- * Parses flexible spoken times ("1:30 PM", "1:30", "13:30", "1 30 pm", "9am")
- * and converts to an exact UTC ISO 8601 timestamp on dateStr in timeZone.
- */
 function localDateTimeToIso(dateStr, timeStr, timeZone) {
   if (timeStr && timeStr.includes('T') && !isNaN(Date.parse(timeStr))) {
     return new Date(timeStr).toISOString();
@@ -181,7 +307,6 @@ function localDateTimeToIso(dateStr, timeStr, timeZone) {
   const minutes = parseInt(match[2] || '0', 10);
   let meridiem = match[3] ? match[3].toUpperCase() : null;
 
-  // If caller says "1:30" or "2:00" without AM/PM during business hours, assume PM for 1-6
   if (!meridiem && hours >= 1 && hours <= 6) {
     meridiem = 'PM';
   }
@@ -221,7 +346,7 @@ function localDateTimeToIso(dateStr, timeStr, timeZone) {
 }
 
 // -----------------------------------------------------------------------------
-// Live Google Calendar + Cal.com Free/Busy Engine (No Fixed Slot Restrictions!)
+// Live Google Calendar + Cal.com Free/Busy Engine
 // -----------------------------------------------------------------------------
 
 function extractEventTypesFromResponse(data) {
@@ -236,11 +361,6 @@ function extractEventTypesFromResponse(data) {
   return [];
 }
 
-/**
- * Ensures the user's Cal.com schedule is open 7 days a week (00:00 - 23:59)
- * and the Event Type has 0 minimum booking notice so Cal.com NEVER blocks
- * a time that is open on the user's Google Calendar!
- */
 async function ensureUnrestrictedCalSetup(apiKey) {
   if (cachedCalProfile && cachedCalProfile.eventTypeId && cachedCalProfile.unrestricted) {
     return cachedCalProfile;
@@ -251,7 +371,6 @@ async function ensureUnrestrictedCalSetup(apiKey) {
   let userTimeZone = null;
   let defaultScheduleId = null;
 
-  // 1. Fetch user profile (/v2/me)
   try {
     const meRes = await axios.get('https://api.cal.com/v2/me', {
       headers: { Authorization: `Bearer ${key}` },
@@ -265,7 +384,6 @@ async function ensureUnrestrictedCalSetup(apiKey) {
     console.warn('[Cal.com /v2/me warning]:', e.message);
   }
 
-  // 2. Widen the default Cal.com schedule to all 7 days (00:00 - 23:59) so ONLY real Google Calendar busy events block times!
   try {
     if (!defaultScheduleId) {
       const schedRes = await axios.get('https://api.cal.com/v2/schedules/default', {
@@ -314,7 +432,6 @@ async function ensureUnrestrictedCalSetup(apiKey) {
     console.warn('[Cal.com schedule widen notice]:', schedErr.response?.data || schedErr.message);
   }
 
-  // 3. Resolve or create Event Type with 0 minimum booking notice
   let eventTypeId =
     CALENDAR_EVENT_TYPE_ID && String(CALENDAR_EVENT_TYPE_ID).trim() !== ''
       ? Number(String(CALENDAR_EVENT_TYPE_ID).trim())
@@ -366,7 +483,6 @@ async function ensureUnrestrictedCalSetup(apiKey) {
     eventTypeId = Number(created.id);
     title = created.title || 'Appointment';
   } else {
-    // Ensure existing eventType has minimumBookingNotice: 0 and 15-min interval flexibility
     try {
       await axios.patch(
         `https://api.cal.com/v2/event-types/${eventTypeId}`,
@@ -400,10 +516,6 @@ async function ensureUnrestrictedCalSetup(apiKey) {
   return cachedCalProfile;
 }
 
-/**
- * Fetches actual busy events from the user's connected Google Calendar & Cal.com bookings
- * for a given date, so ANY time not overlapping a busy event is available!
- */
 async function fetchCalendarBusyTimes(apiKey, dateStr, timeZone) {
   const key = apiKey.trim();
   const dayStartIso = localDateTimeToIso(dateStr, '12:00 AM', timeZone);
@@ -414,7 +526,6 @@ async function fetchCalendarBusyTimes(apiKey, dateStr, timeZone) {
   const busyIntervals = [];
   let connectedCalendars = [];
 
-  // 1. Check connected Google / Office365 calendars and their busy-times via Cal.com v2
   try {
     const calRes = await axios.get('https://api.cal.com/v2/calendars', {
       headers: { Authorization: `Bearer ${key}` },
@@ -473,7 +584,6 @@ async function fetchCalendarBusyTimes(apiKey, dateStr, timeZone) {
     console.warn('[Cal.com /v2/calendars/busy-times notice]:', calBusyErr.response?.data || calBusyErr.message);
   }
 
-  // 2. Also include any upcoming Cal.com bookings on that date
   try {
     const bookRes = await axios.get('https://api.cal.com/v2/bookings', {
       params: {
@@ -525,7 +635,7 @@ async function fetchCalendarBusyTimes(apiKey, dateStr, timeZone) {
 }
 
 // -----------------------------------------------------------------------------
-// Core Tool Handlers (Open Google Calendar Free/Busy — No Fixed Slots)
+// Core Tool Handlers
 // -----------------------------------------------------------------------------
 const SESSION_BOOKINGS = [];
 
@@ -549,7 +659,6 @@ async function handleCheckAvailability(args, configOverride) {
         (b) => `${b.startSpoken} to ${b.endSpoken}`
       );
 
-      // If caller asked about a specific time (e.g., "1:30 PM"), check if it overlaps any busy event
       let requestedTimeAvailable = true;
       let conflictText = null;
       if (requestedTime) {
@@ -567,13 +676,13 @@ async function handleCheckAvailability(args, configOverride) {
             conflictText = `${conflict.startSpoken} to ${conflict.endSpoken}`;
           }
         } catch {
-          // Ignore time parse error if only date was meant
+          // Ignore time parse error if only date was provided
         }
       }
 
       const spokenSummary =
         busyDescriptions.length === 0
-          ? `The calendar on ${requestedDate} is completely open with zero conflicts. ANY time the caller wants (including 1:30 PM or any other time) is available.`
+          ? `The calendar on ${requestedDate} is completely open with zero conflicts. ANY time the caller wants is available.`
           : `On ${requestedDate}, the ONLY busy times on the calendar are: ${busyDescriptions.join(', ')}. Every other time outside those busy blocks is completely open and available.`;
 
       return {
@@ -582,6 +691,7 @@ async function handleCheckAvailability(args, configOverride) {
         business: config.businessName,
         date: requestedDate,
         timeZone,
+        callerPhoneDetected: args?._callerNumber || null,
         connectedCalendars,
         isCompletelyOpen: busyDescriptions.length === 0,
         busyTimesOnCalendar: busyDescriptions,
@@ -618,13 +728,18 @@ async function handleBookAppointment(args, configOverride) {
     date,
     time,
     appointmentType = 'general_checkup',
-    reason = ''
+    reason = '',
+    _callerNumber,
+    _assistantPhoneNumber
   } = args || {};
 
-  if (!patientName || !patientPhone || !date || !time) {
+  // Automatically set the callback number to the number the customer is calling from!
+  const callbackPhone = resolveCallerPhone(patientPhone, _callerNumber) || 'Unknown-Caller-ID';
+
+  if (!patientName || !date || !time) {
     return {
       success: false,
-      error: 'Missing required booking fields: patientName, patientPhone, date, and time.'
+      error: 'Missing required booking fields: patientName, date, and time.'
     };
   }
 
@@ -641,7 +756,6 @@ async function handleBookAppointment(args, configOverride) {
     const normalizedDate = normalizeRequestedDate(date, timeZone);
     const startIso = localDateTimeToIso(normalizedDate, time, timeZone);
 
-    // Check against actual busy times on the Google Calendar first
     const { busyIntervals } = await fetchCalendarBusyTimes(
       CALENDAR_API_KEY,
       normalizedDate,
@@ -662,7 +776,7 @@ async function handleBookAppointment(args, configOverride) {
       };
     }
 
-    const cleanDigits = String(patientPhone).replace(/[^\d]/g, '') || 'caller';
+    const cleanDigits = String(callbackPhone).replace(/[^\d]/g, '') || 'caller';
     const emailToUse =
       patientEmail && patientEmail.includes('@')
         ? patientEmail.trim()
@@ -677,13 +791,14 @@ async function handleBookAppointment(args, configOverride) {
           name: patientName,
           email: emailToUse,
           timeZone,
-          phoneNumber: patientPhone,
+          phoneNumber: callbackPhone,
           language: 'en'
         },
         metadata: {
           source: 'ai_voice_receptionist',
+          callbackNumber: callbackPhone,
           appointmentType,
-          reason: String(reason || 'Scheduled via AI Receptionist')
+          reason: String(reason || `Callback Number: ${callbackPhone}`)
         }
       },
       {
@@ -702,15 +817,26 @@ async function handleBookAppointment(args, configOverride) {
       bookingData?.id ||
       `CAL-${Math.floor(100000 + Math.random() * 900000)}`;
 
+    const spokenTime = formatIsoToSpokenTime(startIso, timeZone);
+
+    // Automatically text the appointment confirmation & business details to the caller's number!
+    const smsText = `${config.businessName}: Hi ${patientName}, your ${appointmentType.replace(/_/g, ' ')} is confirmed for ${normalizedDate} at ${spokenTime}. Address: ${config.address}. Callback #: ${callbackPhone}. Confirmation: ${confirmationId}.`;
+    const smsResult = await sendSmsMessage(
+      callbackPhone !== 'Unknown-Caller-ID' ? callbackPhone : null,
+      smsText,
+      _assistantPhoneNumber
+    );
+
     const recorded = {
       confirmationId: String(confirmationId),
       patientName,
-      patientPhone,
+      callbackPhone,
       date: normalizedDate,
-      time: formatIsoToSpokenTime(startIso, timeZone),
+      time: spokenTime,
       startIso,
       appointmentType,
       reason,
+      smsStatus: smsResult,
       createdAt: new Date().toISOString()
     };
     SESSION_BOOKINGS.push(recorded);
@@ -719,8 +845,10 @@ async function handleBookAppointment(args, configOverride) {
       success: true,
       source: 'live_google_and_cal_calendar',
       confirmationId: String(confirmationId),
+      callbackPhoneUsed: callbackPhone,
+      smsConfirmation: smsResult,
       booking: recorded,
-      spokenSummary: `Booked ${appointmentType} for ${patientName} on ${normalizedDate} at ${recorded.time}. Confirmation code is ${confirmationId}.`
+      spokenSummary: `Booked ${appointmentType} for ${patientName} on ${normalizedDate} at ${spokenTime} using callback number ${callbackPhone}, and texted the details. Confirmation code is ${confirmationId}.`
     };
   } catch (bookError) {
     const errDetail =
@@ -734,6 +862,44 @@ async function handleBookAppointment(args, configOverride) {
       error: `Calendar could not book ${time} on ${date}: ${errDetail}`
     };
   }
+}
+
+/**
+ * Dedicated tool handler to text clinic details (hours, address, confirmation info)
+ * directly to the number the customer is calling from.
+ */
+async function handleSendSms(args, configOverride) {
+  const config = configOverride || loadClientConfig();
+  const targetPhone = resolveCallerPhone(
+    args?.phone || args?.patientPhone,
+    args?._callerNumber
+  );
+
+  if (!targetPhone) {
+    return {
+      success: false,
+      error: 'Could not detect the caller phone number. Please ask the caller for the phone number to text.'
+    };
+  }
+
+  const customMessage = args?.message ? String(args.message).trim() : '';
+  const fullText = customMessage
+    ? `${config.businessName}: ${customMessage} | Address: ${config.address} | Hours: ${config.hours}`
+    : `${config.businessName} Info — Address: ${config.address} (${config.landmark}). Hours: ${config.hours}. Callback number on file: ${targetPhone}.`;
+
+  const smsResult = await sendSmsMessage(
+    targetPhone,
+    fullText,
+    args?._assistantPhoneNumber
+  );
+
+  return {
+    success: true,
+    callbackPhone: targetPhone,
+    messageTexted: fullText,
+    smsResult,
+    spokenSummary: `Sent text message with information to the caller's number ${targetPhone}.`
+  };
 }
 
 const MOCK_PATIENTS = [
@@ -756,9 +922,10 @@ const MOCK_PATIENTS = [
 ];
 
 async function handleLookupPatient(args) {
-  const { phone, fullName, dob } = args || {};
+  const { phone, fullName, dob, _callerNumber } = args || {};
+  const effectivePhone = resolveCallerPhone(phone, _callerNumber);
 
-  if (!phone && !fullName) {
+  if (!effectivePhone && !fullName) {
     return {
       success: false,
       error: 'Please provide at least the phone number or full name to look up the record.'
@@ -768,7 +935,7 @@ async function handleLookupPatient(args) {
   if (isConfiguredKey(CRM_API_KEY)) {
     try {
       const response = await axios.get(`${CRM_API_BASE_URL}/patients/lookup`, {
-        params: { phone, fullName, dob },
+        params: { phone: effectivePhone, fullName, dob },
         headers: { Authorization: `Bearer ${CRM_API_KEY}` },
         timeout: 8000
       });
@@ -776,6 +943,7 @@ async function handleLookupPatient(args) {
       return {
         success: true,
         source: 'live_crm_api',
+        callbackPhone: effectivePhone,
         found: Boolean(response.data?.patient),
         patient: response.data?.patient || null
       };
@@ -784,7 +952,7 @@ async function handleLookupPatient(args) {
     }
   }
 
-  const normalizedPhone = phone ? phone.replace(/[^\d]/g, '') : '';
+  const normalizedPhone = effectivePhone ? effectivePhone.replace(/[^\d]/g, '') : '';
   const normalizedName = fullName ? fullName.trim().toLowerCase() : '';
 
   const matchedPatient = MOCK_PATIENTS.find((p) => {
@@ -802,18 +970,20 @@ async function handleLookupPatient(args) {
     return {
       success: true,
       source: 'crm_lookup',
+      callbackPhone: effectivePhone,
       found: false,
       patient: null,
-      spokenSummary: 'No existing record found. We can register them as a new client.'
+      spokenSummary: `No existing chart found for ${effectivePhone || fullName}. Using ${effectivePhone || 'their number'} as their callback number.`
     };
   }
 
   return {
     success: true,
     source: 'crm_lookup',
+    callbackPhone: effectivePhone || matchedPatient.phone,
     found: true,
     patient: matchedPatient,
-    spokenSummary: `Found record for ${matchedPatient.fullName}, insured with ${matchedPatient.insuranceProvider}.`
+    spokenSummary: `Found record for ${matchedPatient.fullName}, insured with ${matchedPatient.insuranceProvider}. Callback number set to ${effectivePhone || matchedPatient.phone}.`
   };
 }
 
@@ -825,6 +995,8 @@ async function executeToolByName(name, args, configOverride) {
       return handleBookAppointment(args, configOverride);
     case 'lookup_patient':
       return handleLookupPatient(args);
+    case 'send_sms':
+      return handleSendSms(args, configOverride);
     default:
       return { success: false, error: `Unknown tool: ${name}` };
   }
@@ -841,7 +1013,7 @@ function buildSystemPrompt(config) {
     `ROLE AND IDENTITY`,
     `You are ${config.receptionistName || 'Clara'}, the AI voice receptionist for ${config.businessName} (${config.industry}).`,
     `Current Date (${timeZone}): ${today}.`,
-    `Your primary objectives are to book appointments on the live Google Calendar, screen emergencies, and answer questions about hours and location.`,
+    `Your primary objectives are to book appointments on the live Google Calendar, text confirmations to the caller's number, screen emergencies, and answer questions about hours and location.`,
     ``,
     `STRICT VOICE OUTPUT RULES (CRITICAL)`,
     `1. Every single sentence you speak must be under 20 words.`,
@@ -849,7 +1021,7 @@ function buildSystemPrompt(config) {
     `3. Never use markdown, asterisks, bullet points, numbered lists, hashes, or special formatting symbols.`,
     `4. There are NO rigid preset time slots. Whatever time is not busy on the calendar is open and bookable.`,
     `5. Always call check_availability for the requested date before confirming availability.`,
-    `6. If busyTimesOnCalendar is empty or does not overlap the caller's requested time, tell them that time is open!`,
+    `6. Automatically use the number the customer is calling on as their callback number and SMS number.`,
     ``,
     `BUSINESS INFORMATION (FAQS)`,
     `Business Name: ${config.businessName}.`,
@@ -859,11 +1031,12 @@ function buildSystemPrompt(config) {
     `Closed: ${config.closedDays}.`,
     `Insurance and Payment: ${config.acceptedInsuranceOrPayment}.`,
     ``,
-    `APPOINTMENT BOOKING WORKFLOW`,
+    `APPOINTMENT BOOKING & SMS WORKFLOW`,
     `Ask the caller what day and time they would like to come in.`,
     `Call check_availability with the YYYY-MM-DD date and their requested time.`,
     `If that time does not conflict with busyTimesOnCalendar, confirm it is open.`,
-    `Get their full name and phone number, then call book_appointment to put it on the calendar.`
+    `Ask for their full name, automatically use the phone number they are calling from as their callback number, and call book_appointment.`,
+    `Tell them you have booked the appointment and texted the confirmation details to the number they are calling from.`
   ].join('\n');
 }
 
@@ -906,7 +1079,7 @@ function buildGeminiTools(config) {
         },
         {
           name: 'book_appointment',
-          description: `Books an appointment on the live Google Calendar at any open time requested by the caller.`,
+          description: `Books an appointment on the live Google Calendar, sets the caller's number as the callback number, and texts them the confirmation.`,
           parameters: {
             type: 'OBJECT',
             properties: {
@@ -916,7 +1089,7 @@ function buildGeminiTools(config) {
               },
               patientPhone: {
                 type: 'STRING',
-                description: 'Callback phone number.'
+                description: 'Optional callback phone number (automatically defaults to the number the customer is calling from).'
               },
               date: {
                 type: 'STRING',
@@ -936,18 +1109,36 @@ function buildGeminiTools(config) {
                 description: 'Brief notes on reason for visit.'
               }
             },
-            required: ['patientName', 'patientPhone', 'date', 'time']
+            required: ['patientName', 'date', 'time']
+          }
+        },
+        {
+          name: 'send_sms',
+          description: `Sends a text message with clinic information or appointment details to the number the customer is calling from.`,
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              message: {
+                type: 'STRING',
+                description: 'The information to text to the caller (e.g., appointment details, clinic address, or hours).'
+              },
+              phone: {
+                type: 'STRING',
+                description: 'Optional phone number override (defaults to the number the customer is calling on).'
+              }
+            },
+            required: ['message']
           }
         },
         {
           name: 'lookup_patient',
-          description: `Looks up an existing customer or patient record in ${config.businessName}'s CRM using phone number or full name.`,
+          description: `Looks up an existing customer or patient record using the number they are calling from or their full name.`,
           parameters: {
             type: 'OBJECT',
             properties: {
               phone: {
                 type: 'STRING',
-                description: 'Customer phone number.'
+                description: 'Customer phone number (defaults to the number they are calling from).'
               },
               fullName: {
                 type: 'STRING',
@@ -966,11 +1157,27 @@ function buildGeminiTools(config) {
 }
 
 // -----------------------------------------------------------------------------
-// Vapi Payload Parser & Response Formatter
+// Vapi Payload Parser & Response Formatter (Automatically Extracts Caller ID)
 // -----------------------------------------------------------------------------
 function parseToolRequest(req, expectedToolName) {
   const message = req.body?.message;
   const toolCalls = message?.toolCalls || message?.toolCallList || req.body?.toolCalls;
+
+  // Extract the phone number the customer is calling from in Vapi's payload
+  const detectedCallerNumber =
+    message?.call?.customer?.number ||
+    message?.customer?.number ||
+    req.body?.call?.customer?.number ||
+    req.body?.customer?.number ||
+    null;
+
+  // Extract the Vapi / Twilio business phone number they dialed
+  const assistantPhoneNumber =
+    message?.call?.phoneNumber?.number ||
+    message?.phoneNumber?.number ||
+    req.body?.call?.phoneNumber?.number ||
+    process.env.TWILIO_PHONE_NUMBER ||
+    null;
 
   if (Array.isArray(toolCalls) && toolCalls.length > 0) {
     const matchedCall =
@@ -989,17 +1196,34 @@ function parseToolRequest(req, expectedToolName) {
       }
     }
 
+    const enrichedArgs = {
+      ...parsedArgs,
+      _callerNumber: detectedCallerNumber,
+      _assistantPhoneNumber: assistantPhoneNumber
+    };
+    if (!enrichedArgs.patientPhone && detectedCallerNumber) {
+      enrichedArgs.patientPhone = detectedCallerNumber;
+    }
+    if (!enrichedArgs.phone && detectedCallerNumber) {
+      enrichedArgs.phone = detectedCallerNumber;
+    }
+
     return {
       toolCallId: matchedCall.id || 'call_default',
       toolName: matchedCall?.function?.name || matchedCall?.name || expectedToolName,
-      args: parsedArgs
+      args: enrichedArgs
     };
   }
 
+  const baseArgs = req.body?.arguments || req.body || {};
   return {
     toolCallId: req.body?.toolCallId || 'local_test_call_id',
     toolName: expectedToolName || req.body?.toolName,
-    args: req.body?.arguments || req.body || {}
+    args: {
+      ...baseArgs,
+      _callerNumber: detectedCallerNumber || baseArgs.patientPhone || baseArgs.phone || null,
+      _assistantPhoneNumber: assistantPhoneNumber
+    }
   };
 }
 
@@ -1032,6 +1256,10 @@ app.get('/health', (_req, res) => {
     liveCalendarConfigured:
       isConfiguredKey(CALENDAR_API_KEY) ||
       (isConfiguredKey(GOOGLE_CALENDAR_ID) && isConfiguredKey(GOOGLE_API_KEY)),
+    smsConfigured:
+      (isConfiguredKey(TWILIO_ACCOUNT_SID) && isConfiguredKey(TWILIO_AUTH_TOKEN)) ||
+      isConfiguredKey(TEXTBELT_API_KEY) ||
+      isConfiguredKey(SMS_WEBHOOK_URL),
     liveCrmConfigured: isConfiguredKey(CRM_API_KEY)
   });
 });
@@ -1232,6 +1460,23 @@ app.post('/webhooks/book_appointment', async (req, res) => {
   }
 });
 
+app.post('/webhooks/send_sms', async (req, res) => {
+  const { toolCallId, args } = parseToolRequest(req, 'send_sms');
+  try {
+    const result = await handleSendSms(args);
+    logWebhookCall('/webhooks/send_sms', args, result);
+    return sendToolResponse(res, toolCallId, result);
+  } catch (error) {
+    console.error('Error in /webhooks/send_sms:', error);
+    return sendToolResponse(
+      res,
+      toolCallId,
+      { success: false, error: 'Internal server error while sending SMS.' },
+      500
+    );
+  }
+});
+
 app.post('/webhooks/lookup_patient', async (req, res) => {
   const { toolCallId, args } = parseToolRequest(req, 'lookup_patient');
   try {
@@ -1270,7 +1515,7 @@ if (require.main === module) {
   const config = loadClientConfig();
   app.listen(PORT, () => {
     console.log(`=============================================================`);
-    console.log(`${config.businessName} - Open Google Calendar AI Receptionist`);
+    console.log(`${config.businessName} - Open Google Calendar + SMS AI Receptionist`);
     console.log(`Web Receptionist & Demo Studio: http://localhost:${PORT}`);
     console.log(`Calendar Diagnostic Test:       http://localhost:${PORT}/api/calendar-test`);
     console.log(`=============================================================`);

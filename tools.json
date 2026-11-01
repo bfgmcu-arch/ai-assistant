@@ -17,13 +17,17 @@
       ],
       "function": {
         "name": "check_availability",
-        "description": "Queries the Smith Family Dental calendar for open appointment slots on a specific date. Must be called before offering any appointment times to the caller.",
+        "description": "Checks the live Google Calendar for busy events on a specific date. Any time that does not overlap busyTimesOnCalendar is open and available.",
         "parameters": {
           "type": "object",
           "properties": {
             "date": {
               "type": "string",
-              "description": "The requested date to check in YYYY-MM-DD format, for example 2026-11-05."
+              "description": "The requested date to check in YYYY-MM-DD format."
+            },
+            "time": {
+              "type": "string",
+              "description": "Optional specific time the caller asked for, such as 1:30 PM."
             },
             "appointmentType": {
               "type": "string",
@@ -39,7 +43,7 @@
             "urgency": {
               "type": "string",
               "enum": ["routine", "urgent", "emergency"],
-              "description": "Urgency level based on emergency screening. Use emergency for severe pain, swelling, or dental trauma."
+              "description": "Urgency level based on emergency screening."
             }
           },
           "required": ["date"]
@@ -56,7 +60,7 @@
       "messages": [
         {
           "type": "request-start",
-          "content": "I am locking in that appointment for you right now."
+          "content": "I am locking in that appointment and texting the confirmation to the number you are calling on."
         },
         {
           "type": "request-failed",
@@ -65,7 +69,7 @@
       ],
       "function": {
         "name": "book_appointment",
-        "description": "Books a confirmed dental appointment slot on the Smith Family Dental calendar after availability has been verified via check_availability.",
+        "description": "Books a confirmed dental appointment on the live calendar, automatically sets the number the customer is calling on as the callback number, and texts them the appointment details.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -75,7 +79,7 @@
             },
             "patientPhone": {
               "type": "string",
-              "description": "The patient's callback phone number in E.164 or 10-digit format."
+              "description": "Optional callback phone number. If omitted, the server automatically uses the number the customer is calling from."
             },
             "date": {
               "type": "string",
@@ -83,7 +87,7 @@
             },
             "time": {
               "type": "string",
-              "description": "The confirmed slot time exactly as returned by check_availability, such as 10:30 AM."
+              "description": "The confirmed time requested by the caller, such as 1:30 PM."
             },
             "appointmentType": {
               "type": "string",
@@ -101,7 +105,7 @@
               "description": "Brief notes on the patient's symptoms or reason for visiting."
             }
           },
-          "required": ["patientName", "patientPhone", "date", "time"]
+          "required": ["patientName", "date", "time"]
         }
       },
       "server": {
@@ -115,22 +119,58 @@
       "messages": [
         {
           "type": "request-start",
+          "content": "I am sending that text message to the number you are calling from right now."
+        },
+        {
+          "type": "request-failed",
+          "content": "I could not send the text message right now, but I can read the details to you."
+        }
+      ],
+      "function": {
+        "name": "send_sms",
+        "description": "Texts clinic information, address, hours, or appointment details to the phone number the customer is calling on.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string",
+              "description": "The message content or appointment info to text to the caller."
+            },
+            "phone": {
+              "type": "string",
+              "description": "Optional phone number override. Defaults automatically to the number the customer is calling on."
+            }
+          },
+          "required": ["message"]
+        }
+      },
+      "server": {
+        "url": "https://ai-assistant-ten-weld.vercel.app/webhooks/send_sms",
+        "timeoutSeconds": 20
+      }
+    },
+    {
+      "type": "function",
+      "async": false,
+      "messages": [
+        {
+          "type": "request-start",
           "content": "Let me pull up your patient chart. Just a second."
         },
         {
           "type": "request-failed",
-          "content": "I could not access our patient database right now, but I can still help you book with your name and phone number."
+          "content": "I could not access our patient database right now, but I can still help you book."
         }
       ],
       "function": {
         "name": "lookup_patient",
-        "description": "Looks up an existing patient record in the Smith Family Dental CRM database using their phone number, full name, or date of birth.",
+        "description": "Looks up an existing patient record using the number they are calling from or their full name.",
         "parameters": {
           "type": "object",
           "properties": {
             "phone": {
               "type": "string",
-              "description": "The patient's phone number used to search their chart."
+              "description": "Optional phone number. Defaults automatically to the number the customer is calling on."
             },
             "fullName": {
               "type": "string",
@@ -138,7 +178,7 @@
             },
             "dob": {
               "type": "string",
-              "description": "Optional date of birth in YYYY-MM-DD format for verification."
+              "description": "Optional date of birth in YYYY-MM-DD format."
             }
           },
           "required": []
