@@ -46,7 +46,11 @@ async function syncVapi() {
       {
         name: 'NICE Bus AI Transit Assistant',
         firstMessage:
-          'Hello, thank you for calling NICE Bus travel information. What bus route and stop can I check for you today?',
+          'Hello, thank you for calling NICE Bus travel information. What bus route, stop, or destination can I help you with today?',
+        silenceTimeoutSeconds: 300,
+        maxDurationSeconds: 3600,
+        endCallFunctionEnabled: false,
+        endCallPhrases: [],
         model: {
           provider: 'google',
           model: 'gemini-2.5-flash',

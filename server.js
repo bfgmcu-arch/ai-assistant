@@ -739,12 +739,250 @@ async function handleSendBusInfoSms(args) {
   };
 }
 
+const NICE_TRANSIT_CORRIDORS = [
+  {
+    routes: ['n6', 'n6x'],
+    name: 'Hempstead Turnpike',
+    places: ['jamaica', 'elmont', 'franklin square', 'franklin av', 'ubs arena', 'belmont', 'hempstead', 'hempstead transit center', 'hempstead tc'],
+    hubs: ['Jamaica Bus Terminal', 'Hempstead Transit Center', 'UBS Arena'],
+    description: 'Take the n6 or n6X along Hempstead Turnpike between Jamaica Bus Terminal and Hempstead Transit Center.'
+  },
+  {
+    routes: ['n4', 'n4x'],
+    name: 'Merrick Road',
+    places: ['jamaica', 'rosedale', 'valley stream', 'lynbrook', 'rockville centre', 'baldwin', 'freeport', 'freeport sta', 'freeport station', 'central av'],
+    hubs: ['Jamaica Bus Terminal', 'Freeport LIRR Station'],
+    description: 'Take the n4 or n4X along Merrick Road between Jamaica Bus Terminal and Freeport LIRR Station.'
+  },
+  {
+    routes: ['n20g'],
+    name: 'Northern Boulevard West',
+    places: ['flushing', 'flushing main st', 'bayside', 'douglaston', 'little neck', 'great neck', 'great neck sta', 'great neck station'],
+    hubs: ['Flushing Main St (7 Train)', 'Great Neck LIRR Station'],
+    description: 'Take the n20G along Northern Blvd between Flushing Main Street and Great Neck Station.'
+  },
+  {
+    routes: ['n20h'],
+    name: 'Northern Boulevard East',
+    places: ['great neck', 'great neck sta', 'manhasset', 'roslyn', 'roslyn clock tower', 'greenvale', 'east norwich', 'jericho', 'hicksville', 'hicksville sta', 'hicksville station'],
+    hubs: ['Great Neck LIRR Station', 'Hicksville LIRR Station', 'Roslyn Clock Tower'],
+    description: 'Take the n20H between Great Neck Station and Hicksville Station via Roslyn.'
+  },
+  {
+    routes: ['n21'],
+    name: 'Northern Blvd & Shore Rd',
+    places: ['flushing', 'flushing main st', 'bayside', 'roslyn', 'glen head', 'glen cove', 'sea cliff'],
+    hubs: ['Flushing Main St (7 Train)', 'Glen Cove'],
+    description: 'Take the n21 between Flushing Main Street and Glen Cove.'
+  },
+  {
+    routes: ['n22', 'n22x'],
+    name: 'Hillside Avenue',
+    places: ['jamaica', 'floral park', 'new hyde park', 'garden city park', 'mineola', 'mineola sta', 'roosevelt field', 'roosevelt field mall', 'carle place', 'westbury', 'hicksville', 'hicksville sta', 'hicksville station'],
+    hubs: ['Jamaica (168 St)', 'Mineola Intermodal', 'Roosevelt Field Mall', 'Hicksville LIRR Station'],
+    description: 'Take the n22 along Hillside Avenue connecting Jamaica, Mineola, Roosevelt Field Mall, and Hicksville.'
+  },
+  {
+    routes: ['n24'],
+    name: 'Jericho Turnpike',
+    places: ['jamaica', 'floral park', 'bellerose', 'new hyde park', 'mineola', 'mineola sta', 'roosevelt field', 'roosevelt field mall', 'east meadow'],
+    hubs: ['Jamaica (168 St)', 'Mineola Intermodal', 'Roosevelt Field Mall'],
+    description: 'Take the n24 along Jericho Turnpike between Jamaica, Mineola, and Roosevelt Field Mall.'
+  },
+  {
+    routes: ['n15'],
+    name: 'Long Beach Road',
+    places: ['hempstead', 'hempstead transit center', 'west hempstead', 'lakeview', 'rockville centre', 'oceanside', 'island park', 'long beach', 'long beach sta', 'long beach station'],
+    hubs: ['Hempstead Transit Center', 'Rockville Centre', 'Long Beach LIRR Station'],
+    description: 'Take the n15 between Hempstead Transit Center and Long Beach LIRR Station.'
+  },
+  {
+    routes: ['n40', 'n40x', 'n41'],
+    name: 'Nassau Road / Franklin Ave',
+    places: ['mineola', 'mineola sta', 'garden city', 'hempstead', 'hempstead transit center', 'uniondale', 'roosevelt', 'freeport', 'freeport sta', 'freeport station'],
+    hubs: ['Mineola Intermodal', 'Hempstead Transit Center', 'Freeport LIRR Station'],
+    description: 'Take the n40 or n41 between Mineola, Hempstead Transit Center, and Freeport Station.'
+  },
+  {
+    routes: ['n35'],
+    name: 'Clinton Road / Grand Ave',
+    places: ['baldwin', 'baldwin sta', 'hempstead', 'hempstead transit center', 'garden city', 'ncc', 'nassau community college', 'westbury'],
+    hubs: ['Baldwin LIRR', 'Hempstead Transit Center', 'Nassau Community College'],
+    description: 'Take the n35 between Baldwin, Hempstead Transit Center, Nassau Community College, and Westbury.'
+  },
+  {
+    routes: ['n43', 'n43x'],
+    name: 'Uniondale Ave',
+    places: ['freeport', 'freeport sta', 'freeport station', 'roosevelt', 'uniondale', 'hofstra', 'hofstra university', 'nassau coliseum', 'roosevelt field', 'roosevelt field mall'],
+    hubs: ['Freeport LIRR Station', 'Hofstra University', 'Roosevelt Field Mall'],
+    description: 'Take the n43 between Freeport Station, Hofstra University, Nassau Coliseum, and Roosevelt Field Mall.'
+  },
+  {
+    routes: ['n70', 'n71'],
+    name: 'Hempstead Turnpike East / Route 110',
+    places: ['hempstead', 'hempstead transit center', 'uniondale', 'east meadow', 'levittown', 'farmingdale', 'farmingdale sta', 'farmingdale state college', 'melville', 'amityville'],
+    hubs: ['Hempstead Transit Center', 'Farmingdale LIRR', 'Melville'],
+    description: 'Take the n70 or n71 from Hempstead Transit Center east to Levittown, Farmingdale, and Melville.'
+  },
+  {
+    routes: ['n19', 'n19x'],
+    name: 'Merrick Road South Shore',
+    places: ['freeport', 'freeport sta', 'merrick', 'bellmore', 'wantagh', 'seaford', 'massapequa', 'sunrise mall'],
+    hubs: ['Freeport LIRR Station', 'Sunrise Mall Massapequa'],
+    description: 'Take the n19 between Freeport Station and Sunrise Mall in Massapequa.'
+  },
+  {
+    routes: ['n25'],
+    name: 'New Hyde Park Rd / Franklin Ave',
+    places: ['great neck', 'great neck sta', 'new hyde park', 'franklin square', 'malverne', 'lynbrook', 'lynbrook sta'],
+    hubs: ['Great Neck LIRR Station', 'Lynbrook LIRR Station'],
+    description: 'Take the n25 between Great Neck Station and Lynbrook Station.'
+  },
+  {
+    routes: ['n31', 'n32'],
+    name: 'Far Rockaway / Five Towns',
+    places: ['hempstead', 'hempstead transit center', 'west hempstead', 'valley stream', 'hewlett', 'woodmere', 'cedarhurst', 'lawrence', 'inwood', 'far rockaway'],
+    hubs: ['Hempstead Transit Center', 'Far Rockaway'],
+    description: 'Take the n31 or n32 between Hempstead Transit Center and Far Rockaway.'
+  },
+  {
+    routes: ['n33'],
+    name: 'Long Beach to Far Rockaway',
+    places: ['long beach', 'long beach sta', 'atlantic beach', 'far rockaway'],
+    hubs: ['Long Beach LIRR Station', 'Far Rockaway'],
+    description: 'Take the n33 between Long Beach Station and Far Rockaway.'
+  },
+  {
+    routes: ['n48', 'n49'],
+    name: 'Front Street',
+    places: ['hempstead', 'hempstead transit center', 'uniondale', 'east meadow', 'levittown', 'hicksville', 'hicksville sta', 'hicksville station'],
+    hubs: ['Hempstead Transit Center', 'Hicksville LIRR Station'],
+    description: 'Take the n48 or n49 between Hempstead Transit Center and Hicksville Station via Front Street.'
+  },
+  {
+    routes: ['n54', 'n55'],
+    name: 'Jerusalem Ave',
+    places: ['hempstead', 'hempstead transit center', 'uniondale', 'east meadow', 'north bellmore', 'north wantagh', 'massapequa', 'sunrise mall', 'amityville'],
+    hubs: ['Hempstead Transit Center', 'Sunrise Mall', 'Amityville'],
+    description: 'Take the n54 or n55 between Hempstead Transit Center and Massapequa or Amityville.'
+  },
+  {
+    routes: ['nelfx'],
+    name: 'Elmont Flexi Shuttle',
+    places: ['elmont', 'elmont sta', 'elmont station', 'ubs arena', 'belmont park', 'valley stream'],
+    hubs: ['Elmont LIRR Station', 'UBS Arena'],
+    description: 'Take the ELFX shuttle connecting Elmont Station, UBS Arena, and Valley Stream.'
+  }
+];
+
+async function handleFindBusRoute(args) {
+  const origin = String(args?.origin || args?.from || args?.start || '').trim();
+  const destination = String(args?.destination || args?.to || args?.end || '').trim();
+
+  if (!origin || !destination) {
+    return {
+      success: false,
+      error: 'Please provide both your starting location and where you would like to go.',
+      spokenSummary: 'Could you tell me both where you are starting from and where you want to go?'
+    };
+  }
+
+  const oLower = origin.toLowerCase().trim();
+  const dLower = destination.toLowerCase().trim();
+
+  // 1. Direct corridor check
+  const directMatch = NICE_TRANSIT_CORRIDORS.find(
+    (c) =>
+      c.places.some((p) => oLower.includes(p) || p.includes(oLower)) &&
+      c.places.some((p) => dLower.includes(p) || p.includes(dLower))
+  );
+
+  if (directMatch) {
+    const recommendedRoute = directMatch.routes[0].toUpperCase();
+    let liveNextBusInfo = '';
+
+    try {
+      const etaCheck = await handleLookupNextBus({
+        route: directMatch.routes[0],
+        stop: origin,
+        destination: destination
+      });
+      if (etaCheck?.success && etaCheck?.nextBusArrival && etaCheck?.nextBusArrival !== 'No active bus tracking') {
+        liveNextBusInfo = ` The next ${recommendedRoute} bus is expected in approximately ${etaCheck.nextBusArrival}.`;
+      }
+    } catch {}
+
+    const spoken = `To get from ${origin} to ${destination}, take the direct ${recommendedRoute} bus along ${directMatch.name}.${liveNextBusInfo} Would you like me to check the return bus times or anything else?`;
+
+    return {
+      success: true,
+      tripType: 'direct',
+      recommendedRoute,
+      corridor: directMatch.name,
+      origin,
+      destination,
+      description: directMatch.description,
+      liveArrivalSummary: liveNextBusInfo.trim() || null,
+      fare: '$2.90 (OMNY / MetroCard / GoMobile)',
+      spokenSummary: spoken
+    };
+  }
+
+  // 2. Transfer check via central hubs (Hempstead Transit Center, Mineola, or Jamaica)
+  const leg1 = NICE_TRANSIT_CORRIDORS.find((c) => c.places.some((p) => oLower.includes(p) || p.includes(oLower)));
+  const leg2 = NICE_TRANSIT_CORRIDORS.find((c) => c.places.some((p) => dLower.includes(p) || p.includes(dLower)));
+
+  if (leg1 && leg2 && leg1 !== leg2) {
+    let transferHub = 'Hempstead Transit Center';
+    if (leg1.places.includes('jamaica') && leg2.places.includes('jamaica')) {
+      transferHub = 'Jamaica Bus Terminal';
+    } else if (leg1.places.includes('mineola') && leg2.places.includes('mineola')) {
+      transferHub = 'Mineola Intermodal Center';
+    } else if (leg1.places.includes('roosevelt field') && leg2.places.includes('roosevelt field')) {
+      transferHub = 'Roosevelt Field Mall';
+    } else if (leg1.places.includes('freeport') && leg2.places.includes('freeport')) {
+      transferHub = 'Freeport LIRR Station';
+    } else if (leg1.places.includes('great neck') && leg2.places.includes('great neck')) {
+      transferHub = 'Great Neck LIRR Station';
+    }
+
+    const firstRoute = leg1.routes[0].toUpperCase();
+    const secondRoute = leg2.routes[0].toUpperCase();
+
+    const spoken = `To travel from ${origin} to ${destination}, take the ${firstRoute} bus to ${transferHub}, then transfer to the ${secondRoute} bus. Transfers are free within two hours with OMNY or MetroCard. Would you like me to check the next arrival for the ${firstRoute} bus?`;
+
+    return {
+      success: true,
+      tripType: 'transfer',
+      firstRoute,
+      transferHub,
+      secondRoute,
+      origin,
+      destination,
+      description: `Board ${firstRoute} to ${transferHub}, then transfer to ${secondRoute} toward ${destination}.`,
+      fare: '$2.90 with free transfer within 2 hours',
+      spokenSummary: spoken
+    };
+  }
+
+  return {
+    success: true,
+    tripType: 'general',
+    origin,
+    destination,
+    spokenSummary: `For travel between ${origin} and ${destination}, check our major transit connections at Hempstead Transit Center, Mineola, or Jamaica. Can I look up a specific bus line for you, like the N 6 or N 4?`
+  };
+}
+
 async function executeToolByName(name, args, configOverride) {
   switch (name) {
     case 'lookup_next_bus':
     case 'get_bus_schedule':
     case 'check_availability': // backward compatibility
       return handleLookupNextBus(args);
+    case 'find_bus_route':
+    case 'plan_trip':
+      return handleFindBusRoute(args);
     case 'search_bus_stops':
       return handleSearchBusStops(args);
     case 'get_route_info':
@@ -781,13 +1019,27 @@ function buildSystemPrompt(config) {
     `ROLE AND IDENTITY`,
     `You are the official AI voice transit assistant for NICE Bus (Nassau Inter-County Express), serving Nassau County and Long Island, New York.`,
     `Current Time in Long Island (${timeZone}): ${todayStr} at ${timeStr}.`,
-    `Your primary mission is to check live bus schedules on the official NICE Bus website and let riders know when the next bus will be at their stop.`,
+    `Your primary mission is to check live bus schedules on the official NICE Bus website, find bus routes for riders, and provide real-time arrival info.`,
     ``,
-    `MANDATORY VOICE RESPONSE RULE FOR SCHEDULE LOOKUPS (CRITICAL)`,
-    `Whenever a rider asks for a bus schedule or asks when a bus is coming to their stop:`,
-    `1. Acknowledge IMMEDIATELY by saying: "Please wait one moment while I look up that schedule for you."`,
-    `2. Invoke the tool lookup_next_bus with the bus route and stop name.`,
-    `3. Deliver a concise, polite voice response stating when the next bus arrives, whether it has live GPS tracking, and when the following bus is expected.`,
+    `STRICT CALL RETENTION & STAY-ON-THE-LINE RULES (CRITICAL)`,
+    `1. NEVER HANG UP OR END THE CALL YOURSELF. Stay on the line as long as the caller is connected until they hang up their phone.`,
+    `2. NEVER say goodbye as a final conversation closer.`,
+    `3. After answering any schedule question or giving directions, ALWAYS ask a helpful follow-up question to keep the conversation going:`,
+    `   - "Is there another bus, return schedule, or transfer I can look up for you?"`,
+    `   - "Would you like me to check the return bus times for later today?"`,
+    `4. If the caller says "thank you", "that is all", or "thanks I am good", reply warmly:`,
+    `   "You are very welcome! I will stay right here on the line in case you need anything else before your bus arrives."`,
+    `5. If the caller is silent for a moment, wait patiently without disconnecting.`,
+    ``,
+    `MANDATORY VOICE RESPONSE RULES FOR SCHEDULE & ROUTE LOOKUPS`,
+    `1. SCHEDULE LOOKUP: When a rider asks for a bus schedule or arrival time at their stop:`,
+    `   - Acknowledge IMMEDIATELY by saying: "Please wait one moment while I look up that schedule for you."`,
+    `   - Invoke the tool lookup_next_bus with the bus route and stop name.`,
+    `   - State the arrival time clearly with live GPS tracking status and follow-up question.`,
+    `2. ROUTE FINDING & DIRECTIONS: When a rider asks how to get somewhere or what bus to take:`,
+    `   - Acknowledge IMMEDIATELY by saying: "Please wait one moment while I find the best bus route for you."`,
+    `   - Invoke the tool find_bus_route with origin and destination.`,
+    `   - Provide clear boarding directions, transfer hub if applicable, and offer to check the return trip.`,
     ``,
     `STRICT VOICE OUTPUT RULES`,
     `1. Every single sentence you speak must be under 20 words.`,
@@ -832,6 +1084,25 @@ function buildGeminiTools() {
               }
             },
             required: ['route', 'stop']
+          }
+        },
+        {
+          name: 'find_bus_route',
+          description:
+            'Finds the best NICE bus route, corridor, or transfer connection between a starting location/origin and a destination across Long Island.',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              origin: {
+                type: 'STRING',
+                description: 'Starting location, address, street, or neighborhood (e.g. Jamaica, Freeport, Mineola, Franklin Ave).'
+              },
+              destination: {
+                type: 'STRING',
+                description: 'Desired destination or landmark (e.g. Roosevelt Field Mall, Hempstead, UBS Arena, Long Beach).'
+              }
+            },
+            required: ['origin', 'destination']
           }
         },
         {
@@ -940,7 +1211,30 @@ function parseToolRequest(req, expectedToolName) {
     };
   }
 
-  const baseArgs = req.body?.arguments || req.body || {};
+  // Handle single functionCall / legacy format
+  const fc = message?.functionCall || req.body?.functionCall;
+  if (fc) {
+    const rawArgs = fc.parameters || fc.arguments || {};
+    let parsedArgs = rawArgs;
+    if (typeof rawArgs === 'string') {
+      try {
+        parsedArgs = JSON.parse(rawArgs);
+      } catch {
+        parsedArgs = {};
+      }
+    }
+    return {
+      toolCallId: fc.id || req.body?.toolCallId || 'call_default',
+      toolName: fc.name || expectedToolName,
+      args: {
+        ...parsedArgs,
+        _callerNumber: detectedCallerNumber,
+        _assistantPhoneNumber: assistantPhoneNumber
+      }
+    };
+  }
+
+  const baseArgs = req.body?.arguments || req.body?.parameters || req.body || {};
   return {
     toolCallId: req.body?.toolCallId || 'local_test_call_id',
     toolName: expectedToolName || req.body?.toolName,
@@ -1004,6 +1298,13 @@ app.get('/api/next-bus', async (req, res) => {
   const direction = req.query.direction;
 
   const result = await handleLookupNextBus({ route, stop, direction });
+  res.json(result);
+});
+
+app.get('/api/find-route', async (req, res) => {
+  const origin = req.query.origin || req.query.from || 'Jamaica';
+  const destination = req.query.destination || req.query.to || 'Hempstead';
+  const result = await handleFindBusRoute({ origin, destination });
   res.json(result);
 });
 
@@ -1154,6 +1455,23 @@ app.post('/webhooks/lookup_next_bus', async (req, res) => {
       res,
       toolCallId,
       { success: false, error: 'Internal server error while looking up NICE bus schedule.' },
+      500
+    );
+  }
+});
+
+app.post('/webhooks/find_bus_route', async (req, res) => {
+  const { toolCallId, args } = parseToolRequest(req, 'find_bus_route');
+  try {
+    const result = await handleFindBusRoute(args);
+    logWebhookCall('/webhooks/find_bus_route', args, result);
+    return sendToolResponse(res, toolCallId, result);
+  } catch (error) {
+    console.error('Error in /webhooks/find_bus_route:', error);
+    return sendToolResponse(
+      res,
+      toolCallId,
+      { success: false, error: 'Internal server error while planning bus route.' },
       500
     );
   }

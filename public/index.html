@@ -529,15 +529,15 @@
 
       <div class="chip-list">
         <span class="chip" onclick="askPreset('When is the next n6 bus at Franklin Avenue?')">"Next n6 at Franklin Ave"</span>
-        <span class="chip" onclick="askPreset('When does the n4 bus arrive at Freeport Station?')">"Next n4 at Freeport Station"</span>
-        <span class="chip" onclick="askPreset('When is the next n20G bus at Great Neck Station?')">"Next n20G at Great Neck"</span>
-        <span class="chip" onclick="askPreset('How much is the bus fare and can I use OMNY?')">"Fare & OMNY info"</span>
-        <span class="chip" onclick="askPreset('What time does the n22 run to Roosevelt Field?')">"n22 to Roosevelt Field"</span>
+        <span class="chip" onclick="askPreset('How do I get from Mineola to Roosevelt Field Mall?')">"Mineola to Roosevelt Field"</span>
+        <span class="chip" onclick="askPreset('What bus goes to UBS Arena from Jamaica?')">"Bus to UBS Arena"</span>
+        <span class="chip" onclick="askPreset('When does the n4 bus arrive at Freeport Station?')">"Next n4 at Freeport"</span>
+        <span class="chip" onclick="askPreset('How much is the bus fare and can I use OMNY?')">"Fare & OMNY"</span>
       </div>
 
       <div class="controls">
         <button id="micBtn" class="btn-mic" title="Speak to Assistant" onclick="toggleSpeech()">🎤</button>
-        <input type="text" id="userInput" placeholder="Ask for a bus schedule or stop (e.g. 'When is the next n6 bus at Franklin Ave?')" onkeydown="if(event.key==='Enter') sendUserMessage()" />
+        <input type="text" id="userInput" placeholder="Ask for a bus schedule or directions (e.g. 'How do I get to Roosevelt Field from Mineola?')" onkeydown="if(event.key==='Enter') sendUserMessage()" />
         <button class="btn-primary" onclick="sendUserMessage()">Send</button>
       </div>
     </section>
@@ -554,14 +554,14 @@
         <button class="btn-outline" style="font-size: 11px; text-align: left; padding: 6px 10px;" onclick="copyToolLookup(this)">
           📋 Copy Tool: <span style="color:#bae6fd;">lookup_next_bus</span>
         </button>
-        <button class="btn-outline" style="font-size: 11px; text-align: left; padding: 6px 10px;" onclick="copyParametersSchema(this)">
-          📋 Copy Parameters Schema (JSON)
+        <button class="btn-outline" style="font-size: 11px; text-align: left; padding: 6px 10px;" onclick="copyToolRouteFinder(this)">
+          📋 Copy Tool: <span style="color:#bae6fd;">find_bus_route</span>
         </button>
         <button class="btn-outline" style="font-size: 11px; text-align: left; padding: 6px 10px;" onclick="copySystemPrompt(this)">
-          📋 Copy System Prompt
+          📋 Copy System Prompt (Stay on Line)
         </button>
         <button class="btn-outline" style="font-size: 11px; text-align: left; padding: 6px 10px;" onclick="copyFullAssistantJson(this)">
-          📋 Copy Complete Assistant JSON
+          📋 Copy Complete Assistant JSON (No Hangup)
         </button>
       </div>
 
@@ -908,26 +908,44 @@
       copyToClipboard(JSON.stringify(tool, null, 2), btn, 'Tool JSON Copied!');
     }
 
-    function copyParametersSchema(btn) {
-      const schema = {
-        type: "object",
-        properties: {
-          route: {
-            type: "string",
-            description: "The NICE bus route code or number (e.g. n6, n4, n20G, n22, n24, n15, n35, n40, n70)."
+    async function copyToolRouteFinder(btn) {
+      const tool = {
+        type: "function",
+        async: false,
+        messages: [
+          {
+            type: "request-start",
+            content: "Please wait one moment while I find the best bus route for you."
           },
-          stop: {
-            type: "string",
-            description: "The rider bus stop name, street, intersection, landmark, or stop ID (e.g., Franklin Av, Jamaica Terminal, UBS Arena, Hempstead Transit Center, 4202)."
-          },
-          direction: {
-            type: "string",
-            description: "Optional direction of travel or destination (e.g., Eastbound, Westbound, toward Hempstead, toward Jamaica, toward Flushing)."
+          {
+            type: "request-failed",
+            content: "I could not calculate that route right now. Let me check our major corridors."
+          }
+        ],
+        function: {
+          name: "find_bus_route",
+          description: "Finds the best NICE bus route, corridor, or transfer connection between a starting location and a destination across Long Island.",
+          parameters: {
+            type: "object",
+            properties: {
+              origin: {
+                type: "string",
+                description: "Starting location, neighborhood, street, or landmark (e.g. Jamaica, Freeport, Mineola, Franklin Ave)."
+              },
+              destination: {
+                type: "string",
+                description: "Desired destination or landmark (e.g. Roosevelt Field Mall, Hempstead, UBS Arena, Long Beach)."
+              }
+            },
+            required: ["origin", "destination"]
           }
         },
-        required: ["route", "stop"]
+        server: {
+          url: "https://ai-assistant-ten-weld.vercel.app/webhooks/find_bus_route",
+          timeoutSeconds: 20
+        }
       };
-      copyToClipboard(JSON.stringify(schema, null, 2), btn, 'Schema Copied!');
+      copyToClipboard(JSON.stringify(tool, null, 2), btn, 'Tool JSON Copied!');
     }
 
     async function copySystemPrompt(btn) {

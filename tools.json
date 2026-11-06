@@ -48,33 +48,33 @@
       "messages": [
         {
           "type": "request-start",
-          "content": "Checking stops along that route. One moment please."
+          "content": "Please wait one moment while I find the best bus route for you."
         },
         {
           "type": "request-failed",
-          "content": "I could not retrieve the stop list for that route right now."
+          "content": "I could not calculate that route right now. Let me check our major corridors."
         }
       ],
       "function": {
-        "name": "search_bus_stops",
-        "description": "Searches for bus stops along a specific NICE bus route by street or landmark name.",
+        "name": "find_bus_route",
+        "description": "Finds the best NICE bus route, corridor, or transfer connection between a starting location and a destination across Long Island.",
         "parameters": {
           "type": "object",
           "properties": {
-            "route": {
+            "origin": {
               "type": "string",
-              "description": "The NICE bus route code or number (e.g. n6, n4, n20G)."
+              "description": "Starting location, neighborhood, street, or landmark (e.g. Jamaica, Freeport, Mineola, Franklin Ave)."
             },
-            "query": {
+            "destination": {
               "type": "string",
-              "description": "Street name, intersection, or landmark to search for along the route."
+              "description": "Desired destination or landmark (e.g. Roosevelt Field Mall, Hempstead, UBS Arena, Long Beach)."
             }
           },
-          "required": ["route", "query"]
+          "required": ["origin", "destination"]
         }
       },
       "server": {
-        "url": "https://ai-assistant-ten-weld.vercel.app/webhooks/search_bus_stops",
+        "url": "https://ai-assistant-ten-weld.vercel.app/webhooks/find_bus_route",
         "timeoutSeconds": 20
       }
     },
@@ -116,6 +116,42 @@
       "messages": [
         {
           "type": "request-start",
+          "content": "Checking stops along that route. One moment please."
+        },
+        {
+          "type": "request-failed",
+          "content": "I could not retrieve the stop list for that route right now."
+        }
+      ],
+      "function": {
+        "name": "search_bus_stops",
+        "description": "Searches for bus stops along a specific NICE bus route by street or landmark name.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "route": {
+              "type": "string",
+              "description": "The NICE bus route code or number (e.g. n6, n4, n20G)."
+            },
+            "query": {
+              "type": "string",
+              "description": "Street name, intersection, or landmark to search for along the route."
+            }
+          },
+          "required": ["route", "query"]
+        }
+      },
+      "server": {
+        "url": "https://ai-assistant-ten-weld.vercel.app/webhooks/search_bus_stops",
+        "timeoutSeconds": 20
+      }
+    },
+    {
+      "type": "function",
+      "async": false,
+      "messages": [
+        {
+          "type": "request-start",
           "content": "I am sending a text message with the bus arrival times right now."
         },
         {
@@ -125,7 +161,7 @@
       ],
       "function": {
         "name": "send_bus_info_sms",
-        "description": "Texts bus schedule, next bus arrival times, or transit links directly to the rider's phone number.",
+        "description": "Texts bus schedule, next bus arrival times, or transit links directly to the rider phone number.",
         "parameters": {
           "type": "object",
           "properties": {
