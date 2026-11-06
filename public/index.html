@@ -545,9 +545,25 @@
     <!-- PANEL 3: DIAGNOSTICS & VAPI CONFIGURATION -->
     <section class="card">
       <h2>
-        <span>3. Diagnostics & Vapi Export</span>
-        <button class="btn-outline" style="padding: 3px 8px; font-size: 10px;" onclick="downloadVapiConfig()">Export Vapi JSON</button>
+        <span>3. Vapi Tools & Export</span>
+        <button class="btn-outline" style="padding: 3px 8px; font-size: 10px;" onclick="downloadVapiConfig()">⬇️ Download JSON</button>
       </h2>
+
+      <div style="background: rgba(0, 45, 86, 0.5); border: 1px solid var(--border); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px;">
+        <label style="color: var(--nice-orange); font-size: 11px;">1-Click Copy for Vapi Dashboard:</label>
+        <button class="btn-outline" style="font-size: 11px; text-align: left; padding: 6px 10px;" onclick="copyToolLookup(this)">
+          📋 Copy Tool: <span style="color:#bae6fd;">lookup_next_bus</span>
+        </button>
+        <button class="btn-outline" style="font-size: 11px; text-align: left; padding: 6px 10px;" onclick="copyParametersSchema(this)">
+          📋 Copy Parameters Schema (JSON)
+        </button>
+        <button class="btn-outline" style="font-size: 11px; text-align: left; padding: 6px 10px;" onclick="copySystemPrompt(this)">
+          📋 Copy System Prompt
+        </button>
+        <button class="btn-outline" style="font-size: 11px; text-align: left; padding: 6px 10px;" onclick="copyFullAssistantJson(this)">
+          📋 Copy Complete Assistant JSON
+        </button>
+      </div>
 
       <div>
         <label>Client Gemini API Key (Optional)</label>
@@ -562,17 +578,16 @@
       </div>
 
       <div>
-        <label>Webhook Request Trace (/webhooks/lookup_next_bus)</label>
+        <label>Webhook Request Trace</label>
         <div id="webhookLogs" class="log-list">
           <div class="small-note">Waiting for live webhook calls...</div>
         </div>
       </div>
 
       <div class="transit-info-box" style="margin-top: auto;">
-        <strong>Phone Call Integration (Vapi)</strong><br/>
-        When callers dial the NICE voice line, Vapi automatically triggers:
-        <code style="color: #fed7aa; display: block; margin: 4px 0;">/webhooks/lookup_next_bus</code>
-        with the automatic "Please wait one moment while I look up that schedule" audio notice.
+        <strong>Live Production Webhook URL:</strong><br/>
+        <code style="color: #fed7aa; display: block; margin: 4px 0; word-break: break-all;">https://ai-assistant-ten-weld.vercel.app/webhooks/lookup_next_bus</code>
+        with automatic *"Please wait one moment while I look up that schedule"* speech.
       </div>
     </section>
   </main>
@@ -836,6 +851,109 @@
       div.className = 'log-item';
       div.innerHTML = `<strong>${name}</strong><br/>Args: ${JSON.stringify(args)}<br/>Result: ${JSON.stringify(result).slice(0, 100)}...`;
       container.prepend(div);
+    }
+
+    async function copyToClipboard(text, btn, successLabel) {
+      try {
+        await navigator.clipboard.writeText(text);
+        const original = btn.innerHTML;
+        btn.innerHTML = `✅ ${successLabel || 'Copied!'}`;
+        setTimeout(() => { btn.innerHTML = original; }, 2000);
+      } catch {
+        alert('Could not copy automatically. Please copy manually.');
+      }
+    }
+
+    async function copyToolLookup(btn) {
+      const tool = {
+        type: "function",
+        async: false,
+        messages: [
+          {
+            type: "request-start",
+            content: "Please wait one moment while I look up that schedule for you."
+          },
+          {
+            type: "request-failed",
+            content: "I am having trouble reaching the NICE bus tracking system right now. Let me check the schedule again."
+          }
+        ],
+        function: {
+          name: "lookup_next_bus",
+          description: "Looks up live NICE bus schedules and real-time next bus arrival predictions directly from the official NICE Bus website for any stop on Long Island.",
+          parameters: {
+            type: "object",
+            properties: {
+              route: {
+                type: "string",
+                description: "The NICE bus route code or number (e.g. n6, n4, n20G, n22, n24, n15, n35, n40, n70)."
+              },
+              stop: {
+                type: "string",
+                description: "The rider bus stop name, street, intersection, landmark, or stop ID (e.g., Franklin Av, Jamaica Terminal, UBS Arena, Hempstead Transit Center, 4202)."
+              },
+              direction: {
+                type: "string",
+                description: "Optional direction of travel or destination (e.g., Eastbound, Westbound, toward Hempstead, toward Jamaica, toward Flushing)."
+              }
+            },
+            "required": ["route", "stop"]
+          }
+        },
+        server: {
+          url: "https://ai-assistant-ten-weld.vercel.app/webhooks/lookup_next_bus",
+          timeoutSeconds: 20
+        }
+      };
+      copyToClipboard(JSON.stringify(tool, null, 2), btn, 'Tool JSON Copied!');
+    }
+
+    function copyParametersSchema(btn) {
+      const schema = {
+        type: "object",
+        properties: {
+          route: {
+            type: "string",
+            description: "The NICE bus route code or number (e.g. n6, n4, n20G, n22, n24, n15, n35, n40, n70)."
+          },
+          stop: {
+            type: "string",
+            description: "The rider bus stop name, street, intersection, landmark, or stop ID (e.g., Franklin Av, Jamaica Terminal, UBS Arena, Hempstead Transit Center, 4202)."
+          },
+          direction: {
+            type: "string",
+            description: "Optional direction of travel or destination (e.g., Eastbound, Westbound, toward Hempstead, toward Jamaica, toward Flushing)."
+          }
+        },
+        required: ["route", "stop"]
+      };
+      copyToClipboard(JSON.stringify(schema, null, 2), btn, 'Schema Copied!');
+    }
+
+    async function copySystemPrompt(btn) {
+      const cfg = await fetch('/api/config').then(r => r.json()).catch(() => ({}));
+      if (cfg.systemPrompt) {
+        copyToClipboard(cfg.systemPrompt, btn, 'Prompt Copied!');
+      }
+    }
+
+    async function copyFullAssistantJson(btn) {
+      const [configRes, toolsRes] = await Promise.all([
+        fetch('/api/config').then(r => r.json()).catch(() => ({})),
+        fetch('/tools.json').then(r => r.json()).catch(() => ({}))
+      ]);
+      const vapiPayload = {
+        name: "NICE Bus AI Transit Assistant",
+        firstMessage: "Hello, thank you for calling NICE Bus travel information. What bus route and stop can I check for you today?",
+        model: {
+          provider: "google",
+          model: "gemini-2.5-flash",
+          messages: [{ role: "system", content: configRes.systemPrompt || "" }],
+          tools: toolsRes.tools || []
+        },
+        voice: { provider: "11labs", voiceId: "sarah" }
+      };
+      copyToClipboard(JSON.stringify(vapiPayload, null, 2), btn, 'Assistant JSON Copied!');
     }
 
     async function downloadVapiConfig() {

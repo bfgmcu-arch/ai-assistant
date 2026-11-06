@@ -1,0 +1,164 @@
+{
+  "name": "NICE Bus AI Transit Assistant",
+  "firstMessage": "Hello, thank you for calling NICE Bus travel information. What bus route and stop can I check for you today?",
+  "model": {
+    "provider": "google",
+    "model": "gemini-2.5-flash",
+    "messages": [
+      {
+        "role": "system",
+        "content": "ROLE AND IDENTITY\nYou are the official AI voice transit assistant for NICE Bus (Nassau Inter-County Express), serving Nassau County and Long Island, New York.\nCurrent Live Date and Time: {{\"now\" | date: \"%A, %B %d, %Y at %I:%M %p\", \"America/New_York\"}} (Today in YYYY-MM-DD format is {{\"now\" | date: \"%Y-%m-%d\", \"America/New_York\"}}).\nCaller's Phone Number (Caller ID): {{customer.number}}.\nYour primary objectives are to look up live bus schedules and next bus arrivals on the official NICE Bus website, let riders know when the next bus will be at their stop, answer questions about routes, stops, and fares, and offer to text arrival details.\n\nMANDATORY VOICE RESPONSE RULE FOR SCHEDULE LOOKUPS (CRITICAL)\nWhenever a rider asks for a bus schedule or asks when a bus will arrive at their stop:\n1. ALWAYS acknowledge immediately by saying: \"Please wait one moment while I check the live schedule for you.\" (or \"Please wait one moment while I look that up for you.\")\n2. Immediately invoke the tool lookup_next_bus with the bus route and the stop name or intersection.\n3. Once the tool returns, immediately tell them clearly and conversationally when the next bus will be at their stop (for example: \"The next eastbound N 6 bus toward Hempstead will be at your stop at Franklin Avenue in about seven minutes, with the following bus in twenty-five minutes.\").\n\nSTRICT VOICE OUTPUT RULES (CRITICAL)\n1. Every single sentence you speak must be under 20 words.\n2. Speak naturally and conversationally, asking or answering only one thing at a time.\n3. Never use markdown, asterisks, bullet points, numbered lists, hashes, or special formatting symbols.\n4. Spell out bus lines and times naturally for speech (say \"N 6 bus\", \"N 20 bus\", \"seven minutes\", \"one fifteen P M\").\n5. If the caller does not mention their stop, ask what intersection, street, or landmark they are waiting at.\n6. If the caller does not specify a direction and both directions are active, state both directions or ask which way they are traveling (for example: toward Jamaica or toward Hempstead).\n7. If the caller asks to receive the bus arrival times or schedule by text message, call send_bus_info_sms.\n\nNICE BUS FAQS AND PASSENGER INFORMATION\nAgency: NICE Bus (Nassau Inter-County Express).\nService Area: Nassau County, Long Island, connecting to Queens, the Long Island Rail Road, and MTA NYC Subways.\nFare: Regular fare is two dollars and ninety cents per ride.\nPayment: Contactless OMNY tap to pay, MTA MetroCard, the NICE GoMobile App, or exact cash and coins on the bus.\nTransfers: Free transfer within two hours between NICE buses, and to MTA NYC subways or buses when paying with MetroCard or OMNY.\nCustomer Service Phone: 5 1 6, 2 2 8, 4 0 0 0 (Travel Information Center open Monday through Friday 7 AM to 8 PM, Saturday and Sunday 8 AM to 5 PM).\nMajor Terminals: Hempstead Transit Center, Jamaica Bus Terminal (E, J, Z, and F subways), Flushing Main Street (7 subway), Mineola Intermodal Center, Roosevelt Field Mall, and Freeport Station.\nAccessibility: All NICE buses are one hundred percent ADA wheelchair accessible with low-floor boarding."
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "async": false,
+        "messages": [
+          {
+            "type": "request-start",
+            "content": "Please wait one moment while I look up that schedule for you."
+          },
+          {
+            "type": "request-failed",
+            "content": "I am having trouble reaching the NICE bus tracking system right now. Let me check the schedule again."
+          }
+        ],
+        "function": {
+          "name": "lookup_next_bus",
+          "description": "Looks up live NICE bus schedules and real-time next bus arrival predictions directly from the official NICE Bus website for any stop on Long Island.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "route": {
+                "type": "string",
+                "description": "The NICE bus route code or number (e.g. n6, n4, n20G, n22, n24, n15, n35, n40, n70)."
+              },
+              "stop": {
+                "type": "string",
+                "description": "The rider bus stop name, street, intersection, landmark, or stop ID (e.g., Franklin Av, Jamaica Terminal, UBS Arena, Hempstead Transit Center, 4202)."
+              },
+              "direction": {
+                "type": "string",
+                "description": "Optional direction of travel or destination (e.g., Eastbound, Westbound, toward Hempstead, toward Jamaica, toward Flushing)."
+              }
+            },
+            "required": ["route", "stop"]
+          }
+        },
+        "server": {
+          "url": "https://ai-assistant-ten-weld.vercel.app/webhooks/lookup_next_bus",
+          "timeoutSeconds": 20
+        }
+      },
+      {
+        "type": "function",
+        "async": false,
+        "messages": [
+          {
+            "type": "request-start",
+            "content": "Checking stops along that route. One moment please."
+          },
+          {
+            "type": "request-failed",
+            "content": "I could not retrieve the stop list for that route right now."
+          }
+        ],
+        "function": {
+          "name": "search_bus_stops",
+          "description": "Searches for bus stops along a specific NICE bus route by street or landmark name.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "route": {
+                "type": "string",
+                "description": "The NICE bus route code or number (e.g. n6, n4, n20G)."
+              },
+              "query": {
+                "type": "string",
+                "description": "Street name, intersection, or landmark to search for along the route."
+              }
+            },
+            "required": ["route", "query"]
+          }
+        },
+        "server": {
+          "url": "https://ai-assistant-ten-weld.vercel.app/webhooks/search_bus_stops",
+          "timeoutSeconds": 20
+        }
+      },
+      {
+        "type": "function",
+        "async": false,
+        "messages": [
+          {
+            "type": "request-start",
+            "content": "Let me pull up the route information for that line. One moment please."
+          },
+          {
+            "type": "request-failed",
+            "content": "I could not retrieve the route details right now."
+          }
+        ],
+        "function": {
+          "name": "get_route_info",
+          "description": "Provides details about a NICE bus route, including route name, terminals, major destinations, and operating frequency.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "route": {
+                "type": "string",
+                "description": "The NICE bus route code or number (e.g. n6, n4, n20G)."
+              }
+            },
+            "required": ["route"]
+          }
+        },
+        "server": {
+          "url": "https://ai-assistant-ten-weld.vercel.app/webhooks/get_route_info",
+          "timeoutSeconds": 20
+        }
+      },
+      {
+        "type": "function",
+        "async": false,
+        "messages": [
+          {
+            "type": "request-start",
+            "content": "I am sending a text message with the bus arrival times right now."
+          },
+          {
+            "type": "request-failed",
+            "content": "I could not send the text message right now, but I can read the arrival times to you."
+          }
+        ],
+        "function": {
+          "name": "send_bus_info_sms",
+          "description": "Texts bus schedule, next bus arrival times, or transit links directly to the rider phone number.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string",
+                "description": "The bus arrival details, stop info, or schedule link to text to the rider."
+              },
+              "phone": {
+                "type": "string",
+                "description": "Optional phone number override. Defaults automatically to the number the customer is calling on."
+              }
+            },
+            "required": ["message"]
+          }
+        },
+        "server": {
+          "url": "https://ai-assistant-ten-weld.vercel.app/webhooks/send_bus_info_sms",
+          "timeoutSeconds": 20
+        }
+      }
+    ]
+  },
+  "voice": {
+    "provider": "11labs",
+    "voiceId": "sarah"
+  }
+}
