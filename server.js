@@ -14,14 +14,8 @@ app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
 const PORT = process.env.PORT || 3000;
-const CALENDAR_API_KEY = process.env.CALENDAR_API_KEY;
-const CALENDAR_EVENT_TYPE_ID = process.env.CALENDAR_EVENT_TYPE_ID;
-const GOOGLE_CALENDAR_ID = process.env.GOOGLE_CALENDAR_ID;
-const GOOGLE_API_KEY = process.env.GOOGLE_API_KEY;
-const CRM_API_KEY = process.env.CRM_API_KEY;
-const CRM_API_BASE_URL = process.env.CRM_API_BASE_URL || 'https://api.example-dental-crm.com/v1';
 const DEFAULT_GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-const DEFAULT_GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
+const DEFAULT_GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 
 // SMS Configuration (Twilio / Textbelt / Custom SMS Webhook)
 const TWILIO_ACCOUNT_SID = process.env.TWILIO_ACCOUNT_SID;
@@ -31,6 +25,8 @@ const TEXTBELT_API_KEY = process.env.TEXTBELT_API_KEY;
 const SMS_WEBHOOK_URL = process.env.SMS_WEBHOOK_URL;
 
 const RECENT_WEBHOOK_LOGS = [];
+const RECENT_LOOKUP_LOGS = [];
+
 function logWebhookCall(endpoint, input, output) {
   RECENT_WEBHOOK_LOGS.unshift({
     timestamp: new Date().toISOString(),
@@ -38,7 +34,15 @@ function logWebhookCall(endpoint, input, output) {
     input,
     output
   });
-  if (RECENT_WEBHOOK_LOGS.length > 15) RECENT_WEBHOOK_LOGS.pop();
+  if (RECENT_WEBHOOK_LOGS.length > 20) RECENT_WEBHOOK_LOGS.pop();
+}
+
+function logLookup(lookupData) {
+  RECENT_LOOKUP_LOGS.unshift({
+    timestamp: new Date().toISOString(),
+    ...lookupData
+  });
+  if (RECENT_LOOKUP_LOGS.length > 20) RECENT_LOOKUP_LOGS.pop();
 }
 
 function loadClientConfig() {
@@ -47,23 +51,19 @@ function loadClientConfig() {
     return JSON.parse(fs.readFileSync(configPath, 'utf8'));
   } catch (err) {
     return {
-      businessName: 'Smith Family Dental',
-      industry: 'Healthcare / Dental Clinic',
-      receptionistName: 'Clara',
-      address: '742 Evergreen Terrace, Suite 200, Springfield',
-      landmark: 'Across from Community Memorial Park',
-      hours: 'Monday through Friday 8 AM to 5 PM, Saturday 9 AM to 1 PM',
-      closedDays: 'Sundays and major holidays',
+      businessName: 'NICE Bus (Nassau Inter-County Express)',
+      shortName: 'NICE Bus',
+      industry: 'Public Transit / Bus Network (Long Island, NY)',
+      receptionistName: 'NICE Transit Assistant',
+      tagline: 'Real-Time Bus Arrival & Schedule Assistant for Nassau County, Long Island',
+      phone: '(516) 228-4000',
+      address: '700 Commercial Ave, Garden City, NY 11530',
+      landmark: 'Serving all of Nassau County with direct connections to Queens, LIRR, and MTA NYC Subways',
+      hours: 'Travel Information Center: Monday through Friday from 7 AM to 8 PM, Saturday and Sunday from 8 AM to 5 PM. Buses operate 7 days a week.',
+      closedDays: 'Operates 365 days a year',
       timeZone: 'America/New_York',
-      slotDurationMinutes: 30,
-      acceptedInsuranceOrPayment: 'Delta Dental, Cigna, MetLife, Aetna, and major credit cards',
-      appointmentTypes: ['general_checkup', 'cleaning', 'consultation', 'root_canal_or_crown', 'emergency_exam'],
-      emergencyProtocol: {
-        enabled: true,
-        lifeThreateningSymptoms: 'trouble breathing, difficulty swallowing, uncontrolled bleeding, or high fever with swelling',
-        lifeThreateningAction: 'Instruct the caller to hang up and call 9 1 1 immediately.',
-        urgentSymptoms: 'severe pain, trauma, or acute swelling'
-      }
+      website: 'https://www.nicebus.com',
+      fare: '$2.90 per ride via contactless OMNY, MetroCard, NICE GoMobile App, or exact coins. Free transfer within 2 hours.'
     };
   }
 }
@@ -79,10 +79,6 @@ function isConfiguredKey(key) {
   );
 }
 
-/**
- * Resolves the caller's phone number, preferring the number the customer is calling on
- * (automatically extracted from Vapi's call.customer.number) if no valid override was given.
- */
 function resolveCallerPhone(explicitPhone, detectedCallerNumber) {
   const cleanExplicit = String(explicitPhone || '').trim();
   const isTemplatePlaceholder =
@@ -95,25 +91,20 @@ function resolveCallerPhone(explicitPhone, detectedCallerNumber) {
   const chosen = !isTemplatePlaceholder ? cleanExplicit : String(detectedCallerNumber || '').trim();
   if (!chosen) return null;
 
-  // Normalize 10-digit US numbers to E.164 (+1XXXXXXXXXX)
   const digits = chosen.replace(/[^\d]/g, '');
   if (digits.length === 10) return `+1${digits}`;
   if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
   return chosen.startsWith('+') ? chosen : `+${digits || chosen}`;
 }
 
-// -----------------------------------------------------------------------------
-// SMS Sender Helper (Twilio + Textbelt + Webhook Support)
-// -----------------------------------------------------------------------------
 async function sendSmsMessage(toPhone, messageBody, fromPhoneOverride) {
   if (!toPhone) {
     return {
       sent: false,
-      reason: 'No caller phone number was detected on the call.'
+      reason: 'No rider phone number detected on the call.'
     };
   }
 
-  // 1. Twilio SMS API (if TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN are configured)
   if (isConfiguredKey(TWILIO_ACCOUNT_SID) && isConfiguredKey(TWILIO_AUTH_TOKEN)) {
     const fromNumber = TWILIO_PHONE_NUMBER || fromPhoneOverride;
     if (fromNumber) {
@@ -123,14 +114,9 @@ async function sendSmsMessage(toPhone, messageBody, fromPhoneOverride) {
         params.append('From', fromNumber);
         params.append('Body', messageBody);
 
-        const auth = Buffer.from(
-          `${TWILIO_ACCOUNT_SID.trim()}:${TWILIO_AUTH_TOKEN.trim()}`
-        ).toString('base64');
-
+        const auth = Buffer.from(`${TWILIO_ACCOUNT_SID.trim()}:${TWILIO_AUTH_TOKEN.trim()}`).toString('base64');
         const twilioRes = await axios.post(
-          `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(
-            TWILIO_ACCOUNT_SID.trim()
-          )}/Messages.json`,
+          `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(TWILIO_ACCOUNT_SID.trim())}/Messages.json`,
           params.toString(),
           {
             headers: {
@@ -141,1014 +127,761 @@ async function sendSmsMessage(toPhone, messageBody, fromPhoneOverride) {
           }
         );
 
-        return {
-          sent: true,
-          provider: 'twilio',
-          to: toPhone,
-          sid: twilioRes.data?.sid
-        };
+        return { sent: true, provider: 'twilio', to: toPhone, sid: twilioRes.data?.sid };
       } catch (twErr) {
         console.error('[SMS Twilio Error]:', twErr.response?.data || twErr.message);
       }
     }
   }
 
-  // 2. Custom SMS Webhook (e.g., Make.com / Zapier / HighLevel) if SMS_WEBHOOK_URL is set
   if (isConfiguredKey(SMS_WEBHOOK_URL)) {
     try {
-      await axios.post(
-        SMS_WEBHOOK_URL.trim(),
-        { to: toPhone, message: messageBody },
-        { timeout: 8000 }
-      );
-      return {
-        sent: true,
-        provider: 'sms_webhook',
-        to: toPhone
-      };
+      await axios.post(SMS_WEBHOOK_URL.trim(), { to: toPhone, message: messageBody }, { timeout: 8000 });
+      return { sent: true, provider: 'sms_webhook', to: toPhone };
     } catch (whErr) {
       console.error('[SMS Webhook Error]:', whErr.message);
     }
   }
 
-  // 3. Textbelt SMS Gateway (uses TEXTBELT_API_KEY or built-in 'textbelt' free test quota)
   try {
     const tbKey = isConfiguredKey(TEXTBELT_API_KEY) ? TEXTBELT_API_KEY.trim() : 'textbelt';
     const tbRes = await axios.post(
       'https://textbelt.com/text',
-      {
-        phone: toPhone,
-        message: messageBody,
-        key: tbKey
-      },
+      { phone: toPhone, message: messageBody, key: tbKey },
       { timeout: 8000 }
     );
 
     if (tbRes.data?.success) {
-      return {
-        sent: true,
-        provider: 'textbelt',
-        to: toPhone,
-        textId: tbRes.data?.textId
-      };
+      return { sent: true, provider: 'textbelt', to: toPhone, textId: tbRes.data?.textId };
     }
     return {
       sent: false,
       provider: 'textbelt',
       to: toPhone,
-      reason: tbRes.data?.error || 'SMS gateway requires TWILIO_ACCOUNT_SID/TWILIO_AUTH_TOKEN or TEXTBELT_API_KEY in Vercel Environment Variables.'
+      reason: tbRes.data?.error || 'SMS quota exceeded or Twilio credentials not configured.'
     };
   } catch (tbErr) {
-    return {
-      sent: false,
-      to: toPhone,
-      reason: tbErr.message
-    };
+    return { sent: false, to: toPhone, reason: tbErr.message };
   }
 }
 
 // -----------------------------------------------------------------------------
-// Date & Timezone Helpers
+// NICE Bus Transit Data & Real-Time Engine (nicebus.com integration)
 // -----------------------------------------------------------------------------
 
-let cachedCalProfile = null;
+const NICE_BASE_URL = 'https://www.nicebus.com';
+const NICE_API_ENDPOINT = `${NICE_BASE_URL}/NICECustomPages/getjsondata.aspx`;
 
-function getActiveTimeZone(config) {
-  return (
-    process.env.TIMEZONE ||
-    cachedCalProfile?.timeZone ||
-    config?.timeZone ||
-    'America/New_York'
-  );
+const KNOWN_NICE_ROUTES = [
+  { id: 'n6', name: 'Hempstead Tp Local', terminals: 'Jamaica Bus Terminal to Hempstead Transit Center', color: '#EF853F' },
+  { id: 'n6x', name: 'Hempstead Tp Express', terminals: 'Jamaica Bus Terminal to Hempstead Transit Center Express', color: '#EF853F' },
+  { id: 'n4', name: 'Merrick Rd Local', terminals: 'Jamaica Bus Terminal to Freeport LIRR Station', color: '#FDB913' },
+  { id: 'n4x', name: 'Merrick Rd Express', terminals: 'Jamaica Bus Terminal to Freeport LIRR Station Express', color: '#FDB913' },
+  { id: 'n20g', name: 'Northern Bl', terminals: 'Flushing Main St (7 Train) to Great Neck LIRR Station', color: '#008542' },
+  { id: 'n20h', name: 'Northern Bl / Cedar Swamp Rd', terminals: 'Great Neck LIRR Station to Hicksville LIRR Station', color: '#008542' },
+  { id: 'n20x', name: 'Northern Bl Express', terminals: 'Flushing to Roslyn Clock Tower Express', color: '#008542' },
+  { id: 'n21', name: 'Northern Bl / Shore Rd', terminals: 'Flushing Main St to Glen Cove', color: '#008542' },
+  { id: 'n22', name: 'Hillside Av Local', terminals: 'Jamaica (168 St) to Hicksville / Roosevelt Field', color: '#00A3E0' },
+  { id: 'n22x', name: 'Hillside Av Express', terminals: 'Jamaica (168 St) to Hicksville Express', color: '#00A3E0' },
+  { id: 'n24', name: 'Jericho Tp', terminals: 'Jamaica (168 St) to Mineola Intermodal / East Meadow', color: '#78BE20' },
+  { id: 'n15', name: 'Woodfield Rd / Long Beach Rd', terminals: 'Hempstead Transit Center to Long Beach LIRR Station', color: '#E31B23' },
+  { id: 'n16', name: 'Hempstead Av / Franklin St', terminals: 'Rockville Centre to Hempstead', color: '#E31B23' },
+  { id: 'n16c', name: 'Hempstead Tpk / Franklin St', terminals: 'Hempstead to Rockville Centre', color: '#E31B23' },
+  { id: 'n19', name: 'Merrick Rd', terminals: 'Freeport LIRR Station to Sunrise Mall / Massapequa', color: '#FDB913' },
+  { id: 'n19x', name: 'Sunrise Hw Express', terminals: 'Freeport to Sunrise Mall Express', color: '#FDB913' },
+  { id: 'n1', name: 'Elmont Rd / Central Av', terminals: 'Jamaica Bus Terminal to Elmont / Valley Stream', color: '#F47920' },
+  { id: 'n23', name: 'Willis Av / Pt Washington Bl', terminals: 'Mineola Intermodal to Port Washington LIRR', color: '#888B8D' },
+  { id: 'n25', name: 'Franklin Av / New Hyde Park Rd', terminals: 'Great Neck LIRR to Lynbrook LIRR', color: '#78BE20' },
+  { id: 'n26', name: 'Hillside Av / Lakeville Rd', terminals: 'Jamaica (168 St) to Great Neck LIRR', color: '#00A3E0' },
+  { id: 'n27', name: 'Roslyn Rd / Glen Cove Rd', terminals: 'Hempstead Transit Center to Glen Cove', color: '#888B8D' },
+  { id: 'n31', name: 'Hempstead Av / W Broadway', terminals: 'Hempstead Transit Center to Far Rockaway', color: '#9B26B6' },
+  { id: 'n31x', name: 'W Broadway Express', terminals: 'Hempstead to Far Rockaway Express', color: '#9B26B6' },
+  { id: 'n32', name: 'Hempstead Av / Broadway', terminals: 'Hempstead Transit Center to Far Rockaway', color: '#9B26B6' },
+  { id: 'n33', name: 'Long Beach / Far Rockaway', terminals: 'Long Beach LIRR to Far Rockaway LIRR', color: '#9B26B6' },
+  { id: 'n35', name: 'Grand Av / Clinton Rd', terminals: 'Baldwin LIRR to Westbury / NCC', color: '#F47920' },
+  { id: 'n40', name: 'Nassau Rd / Franklin Av', terminals: 'Mineola Intermodal to Freeport LIRR', color: '#005587' },
+  { id: 'n40x', name: 'Mineola / Franklin Express', terminals: 'Mineola to Freeport Express', color: '#005587' },
+  { id: 'n41', name: 'Nassau Rd', terminals: 'Hempstead Transit Center to Freeport LIRR', color: '#005587' },
+  { id: 'n43', name: 'Babylon Tp / Uniondale Av', terminals: 'Freeport LIRR to Roosevelt Field Mall', color: '#005587' },
+  { id: 'n43x', name: 'Uniondale Av Express', terminals: 'Freeport to Roosevelt Field Express', color: '#005587' },
+  { id: 'n48', name: 'Front St / Carman Av', terminals: 'Hempstead Transit Center to Hicksville LIRR / Jericho', color: '#E31B23' },
+  { id: 'n49', name: 'Front St / Newbridge Rd', terminals: 'Hempstead Transit Center to Hicksville LIRR', color: '#E31B23' },
+  { id: 'n54', name: 'Jerusalem Av / Washington Av', terminals: 'Hempstead Transit Center to Amityville LIRR', color: '#FDB913' },
+  { id: 'n55', name: 'Jerusalem Av / Broadway', terminals: 'Hempstead Transit Center to Massapequa LIRR / Sunrise Mall', color: '#FDB913' },
+  { id: 'n57', name: 'Great Neck Loop', terminals: 'Great Neck LIRR Loop Service', color: '#888B8D' },
+  { id: 'n58', name: 'Middle Neck Rd / Steamboat Rd', terminals: 'Great Neck LIRR to Kings Point', color: '#888B8D' },
+  { id: 'n70', name: 'Hempstead Tp', terminals: 'Hempstead Transit Center to Farmingdale LIRR / Melville', color: '#00A3E0' },
+  { id: 'n71', name: 'SR-110 / Carmans Rd', terminals: 'Hempstead Transit Center to Amityville / Sunrise Mall', color: '#00A3E0' },
+  { id: 'n78', name: 'Old Country Rd', terminals: 'Hicksville LIRR to Plainview', color: '#78BE20' },
+  { id: 'n79', name: 'Manetto Hill Rd / Jericho Tp', terminals: 'Hicksville LIRR to Plainview / Walt Whitman Mall', color: '#78BE20' },
+  { id: 'n80', name: 'Broadway / Hicksville Rd', terminals: 'Hicksville LIRR to Sunrise Mall', color: '#78BE20' },
+  { id: 'nelfx', name: 'Elmont Flexi Shuttle', terminals: 'Elmont LIRR Station to UBS Arena / Valley Stream', color: '#005587' },
+  { id: 'nminimile', name: 'Mini Mile Shuttle', terminals: 'East Meadow / Merrick / Bellmore', color: '#F47920' },
+  { id: 'npws', name: 'Port Washington Shuttle', terminals: 'Port Washington LIRR Station Connection', color: '#888B8D' }
+];
+
+let cachedRoutesList = null;
+const STOPS_CACHE = new Map(); // key: `${routeId}_${dirId}_${serviceId}` -> Array of stops
+const ROUTE_PAGE_CACHE = new Map(); // key: `${routeId}` -> HTML
+
+function normalizeRouteCode(input) {
+  if (!input) return 'n6';
+  const clean = String(input).trim().toLowerCase().replace(/\s+/g, '').replace(/^route/, '').replace(/^bus/, '');
+  if (clean.startsWith('n')) return clean;
+  if (/^\d+[a-z]?$/i.test(clean)) return `n${clean}`;
+  if (clean === 'elfx' || clean === 'elmont') return 'nelfx';
+  if (clean === 'minimile') return 'nminimile';
+  if (clean === 'pws' || clean === 'portwashington') return 'npws';
+  return clean;
 }
 
-function getTodayDateString(timeZone) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).format(new Date());
+function getActiveServiceId(timeZone = 'America/New_York') {
+  const dayStr = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(new Date());
+  if (dayStr === 'Sat') return 2;
+  if (dayStr === 'Sun') return 3;
+  return 1; // Weekday (Mon-Fri)
 }
 
-function normalizeRequestedDate(rawDate, timeZone) {
-  const todayStr = getTodayDateString(timeZone);
-  if (!rawDate) return todayStr;
-
-  const lower = String(rawDate).trim().toLowerCase();
-  if (lower === 'today') return todayStr;
-  if (lower === 'tomorrow') {
-    const tmrw = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).format(tmrw);
+async function fetchAllRoutes() {
+  if (cachedRoutesList && cachedRoutesList.length > 0) {
+    return cachedRoutesList;
   }
+  try {
+    const res = await axios.get(`${NICE_API_ENDPOINT}?getData=allroutes`, { timeout: 8000 });
+    const html = res.data?.ResultData?.[0]?.HtmlContent || '';
+    const routeMatches = [...html.matchAll(/route=([a-zA-Z0-9]+)[^>]*>.*?<label class="route-name">([^<]+)<\/label>/g)];
 
-  const match = String(rawDate).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (match) {
-    const currentYear = Number(todayStr.split('-')[0]);
-    let year = Number(match[1]);
-    const month = match[2];
-    const day = match[3];
-    if (year < currentYear) {
-      year = currentYear;
+    if (routeMatches.length > 0) {
+      const parsed = [];
+      for (const m of routeMatches) {
+        const rawId = m[1].toLowerCase();
+        const id = rawId.startsWith('n') ? rawId : `n${rawId}`;
+        const name = m[2].trim();
+        const known = KNOWN_NICE_ROUTES.find((k) => k.id === id);
+        parsed.push({
+          id,
+          rawId,
+          name,
+          terminals: known?.terminals || `${name} Corridor`,
+          color: known?.color || '#002D56'
+        });
+      }
+      cachedRoutesList = parsed;
+      return parsed;
     }
-    return `${year}-${month}-${day}`;
+  } catch (err) {
+    console.warn('[fetchAllRoutes error, using fallback catalog]:', err.message);
+  }
+  cachedRoutesList = KNOWN_NICE_ROUTES;
+  return KNOWN_NICE_ROUTES;
+}
+
+async function fetchRouteStops(routeCode, directionId = 1, serviceId = 1) {
+  const normRoute = normalizeRouteCode(routeCode);
+  const cacheKey = `${normRoute}_${directionId}_${serviceId}`;
+  if (STOPS_CACHE.has(cacheKey)) {
+    return STOPS_CACHE.get(cacheKey);
   }
 
-  const parsed = new Date(rawDate);
-  if (!isNaN(parsed.getTime())) {
-    const currentYear = Number(todayStr.split('-')[0]);
-    if (parsed.getFullYear() < currentYear) {
-      parsed.setFullYear(currentYear);
+  try {
+    const url = `${NICE_API_ENDPOINT}?getData=getStops&route_id=${encodeURIComponent(
+      normRoute
+    )}&direction_id=${directionId}&service_id=${serviceId}`;
+    const res = await axios.get(url, { timeout: 10000 });
+    const rawStops = res.data?.ResultData || [];
+    const cleanedStops = rawStops.map((s) => ({
+      name: String(s.Display || '').trim(),
+      stopId: String(s.Value || '').trim(),
+      lat: s.lat ? parseFloat(s.lat) : null,
+      lng: s.lng ? parseFloat(s.lng) : null
+    }));
+
+    if (cleanedStops.length > 0) {
+      STOPS_CACHE.set(cacheKey, cleanedStops);
+      return cleanedStops;
     }
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).format(parsed);
-  }
-
-  return todayStr;
-}
-
-function formatIsoToSpokenTime(isoString, timeZone) {
-  const dateObj = new Date(isoString);
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true
-  }).format(dateObj);
-}
-
-function localDateTimeToIso(dateStr, timeStr, timeZone) {
-  if (timeStr && timeStr.includes('T') && !isNaN(Date.parse(timeStr))) {
-    return new Date(timeStr).toISOString();
-  }
-
-  const [year, month, day] = dateStr.split('-').map(Number);
-  const cleaned = String(timeStr || '09:00 AM')
-    .trim()
-    .toUpperCase()
-    .replace(/\./g, '')
-    .replace(/(\d{1,2})\s+(\d{2})/, '$1:$2');
-
-  const match = cleaned.match(/(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?/i);
-  if (!match) {
-    throw new Error(`Unrecognized time format: "${timeStr}".`);
-  }
-
-  let hours = parseInt(match[1], 10);
-  const minutes = parseInt(match[2] || '0', 10);
-  let meridiem = match[3] ? match[3].toUpperCase() : null;
-
-  if (!meridiem && hours >= 1 && hours <= 6) {
-    meridiem = 'PM';
-  }
-
-  if (meridiem === 'PM' && hours < 12) hours += 12;
-  if (meridiem === 'AM' && hours === 12) hours = 0;
-
-  const approxUtc = new Date(Date.UTC(year, month - 1, day, hours, minutes, 0));
-  const tzParts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false
-  }).formatToParts(approxUtc);
-
-  const partMap = {};
-  for (const p of tzParts) {
-    partMap[p.type] = p.value;
-  }
-  const tzHour = partMap.hour === '24' ? 0 : parseInt(partMap.hour, 10);
-  const asIfUtc = Date.UTC(
-    parseInt(partMap.year, 10),
-    parseInt(partMap.month, 10) - 1,
-    parseInt(partMap.day, 10),
-    tzHour,
-    parseInt(partMap.minute, 10),
-    0
-  );
-
-  const offsetMs = asIfUtc - approxUtc.getTime();
-  const exactUtc = new Date(approxUtc.getTime() - offsetMs);
-  return exactUtc.toISOString();
-}
-
-// -----------------------------------------------------------------------------
-// Live Google Calendar + Cal.com Free/Busy Engine
-// -----------------------------------------------------------------------------
-
-function extractEventTypesFromResponse(data) {
-  if (!data) return [];
-  const inner = data.data ?? data;
-  if (Array.isArray(inner)) return inner;
-  if (Array.isArray(inner.eventTypes)) return inner.eventTypes;
-  if (Array.isArray(inner.event_types)) return inner.event_types;
-  if (Array.isArray(inner.eventTypeGroups)) {
-    return inner.eventTypeGroups.flatMap((g) => g.eventTypes || []);
+  } catch (err) {
+    console.warn(`[fetchRouteStops ${normRoute} dir:${directionId} err]:`, err.message);
   }
   return [];
 }
 
-async function ensureUnrestrictedCalSetup(apiKey) {
-  if (cachedCalProfile && cachedCalProfile.eventTypeId && cachedCalProfile.unrestricted) {
-    return cachedCalProfile;
-  }
-
-  const key = apiKey.trim();
-  let username = null;
-  let userTimeZone = null;
-  let defaultScheduleId = null;
-
-  try {
-    const meRes = await axios.get('https://api.cal.com/v2/me', {
-      headers: { Authorization: `Bearer ${key}` },
-      timeout: 8000
-    });
-    const meData = meRes.data?.data || meRes.data || {};
-    username = meData.username || null;
-    userTimeZone = meData.timeZone || null;
-    defaultScheduleId = meData.defaultScheduleId || null;
-  } catch (e) {
-    console.warn('[Cal.com /v2/me warning]:', e.message);
-  }
-
-  try {
-    if (!defaultScheduleId) {
-      const schedRes = await axios.get('https://api.cal.com/v2/schedules/default', {
-        headers: {
-          Authorization: `Bearer ${key}`,
-          'cal-api-version': '2024-06-11'
-        },
-        timeout: 8000
-      });
-      defaultScheduleId = schedRes.data?.data?.id || null;
-    }
-
-    if (defaultScheduleId) {
-      await axios.patch(
-        `https://api.cal.com/v2/schedules/${defaultScheduleId}`,
-        {
-          timeZone: userTimeZone || 'America/New_York',
-          isDefault: true,
-          availability: [
-            {
-              days: [
-                'Monday',
-                'Tuesday',
-                'Wednesday',
-                'Thursday',
-                'Friday',
-                'Saturday',
-                'Sunday'
-              ],
-              startTime: '00:00',
-              endTime: '23:59'
-            }
-          ]
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${key}`,
-            'cal-api-version': '2024-06-11',
-            'Content-Type': 'application/json'
-          },
-          timeout: 8000
-        }
-      );
-    }
-  } catch (schedErr) {
-    console.warn('[Cal.com schedule widen notice]:', schedErr.response?.data || schedErr.message);
-  }
-
-  let eventTypeId =
-    CALENDAR_EVENT_TYPE_ID && String(CALENDAR_EVENT_TYPE_ID).trim() !== ''
-      ? Number(String(CALENDAR_EVENT_TYPE_ID).trim())
-      : null;
-  let title = 'Appointment';
-
-  if (!eventTypeId && username) {
-    try {
-      const resVer = await axios.get('https://api.cal.com/v2/event-types', {
-        params: { username },
-        headers: {
-          Authorization: `Bearer ${key}`,
-          'cal-api-version': '2024-06-14'
-        },
-        timeout: 8000
-      });
-      const list = extractEventTypesFromResponse(resVer.data);
-      const active = list.find((et) => !et.hidden) || list[0];
-      if (active && active.id) {
-        eventTypeId = Number(active.id);
-        title = active.title || active.slug;
-      }
-    } catch (e) {
-      console.warn('[Cal.com event-types lookup notice]:', e.message);
-    }
-  }
-
-  if (!eventTypeId) {
-    const createRes = await axios.post(
-      'https://api.cal.com/v2/event-types',
-      {
-        lengthInMinutes: 30,
-        title: 'Appointment',
-        slug: `appointment-${Math.floor(1000 + Math.random() * 9000)}`,
-        description: 'Scheduled via AI Voice Receptionist',
-        minimumBookingNotice: 0,
-        slotInterval: 15
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${key}`,
-          'cal-api-version': '2024-06-14',
-          'Content-Type': 'application/json'
-        },
-        timeout: 8000
-      }
-    );
-    const created = createRes.data?.data || createRes.data;
-    eventTypeId = Number(created.id);
-    title = created.title || 'Appointment';
-  } else {
-    try {
-      await axios.patch(
-        `https://api.cal.com/v2/event-types/${eventTypeId}`,
-        {
-          minimumBookingNotice: 0,
-          slotInterval: 15,
-          beforeEventBuffer: 0,
-          afterEventBuffer: 0
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${key}`,
-            'cal-api-version': '2024-06-14',
-            'Content-Type': 'application/json'
-          },
-          timeout: 8000
-        }
-      );
-    } catch (patchErr) {
-      console.warn('[Cal.com eventType patch notice]:', patchErr.response?.data || patchErr.message);
-    }
-  }
-
-  cachedCalProfile = {
-    eventTypeId,
-    title,
-    username,
-    timeZone: userTimeZone,
-    unrestricted: true
-  };
-  return cachedCalProfile;
+function cleanForSearch(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^\w\s]/g, ' ')
+    .replace(/\b(street|st|avenue|ave|av|road|rd|boulevard|blvd|bl|turnpike|tpk|tp|drive|dr|place|pl|station|sta|terminal|term|center|ctr|tc)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
-async function fetchCalendarBusyTimes(apiKey, dateStr, timeZone) {
-  const key = apiKey.trim();
-  const dayStartIso = localDateTimeToIso(dateStr, '12:00 AM', timeZone);
-  const dayEndIso = localDateTimeToIso(dateStr, '11:59 PM', timeZone);
-  const dayStartMs = new Date(dayStartIso).getTime();
-  const dayEndMs = new Date(dayEndIso).getTime();
+function scoreStopMatch(stop, query) {
+  const rawName = stop.name.toLowerCase();
+  const qLower = query.toLowerCase().trim();
 
-  const busyIntervals = [];
-  let connectedCalendars = [];
+  // Exact stop ID match
+  if (stop.stopId && stop.stopId === qLower) return 1000;
 
-  try {
-    const calRes = await axios.get('https://api.cal.com/v2/calendars', {
-      headers: { Authorization: `Bearer ${key}` },
-      timeout: 8000
-    });
-    const calsData = calRes.data?.data?.connectedCalendars || [];
-    const calendarsToLoad = [];
+  // Exact name match
+  if (rawName === qLower) return 900;
 
-    for (const conn of calsData) {
-      const credId = conn.credentialId;
-      for (const cal of conn.calendars || []) {
-        if (cal.isSelected !== false && cal.externalId) {
-          connectedCalendars.push(cal.name || cal.externalId);
-          calendarsToLoad.push({
-            credentialId: credId,
-            externalId: cal.externalId
-          });
-        }
-      }
+  // Landmark aliases
+  if (qLower.includes('jamaica') && rawName.includes('jamaica')) return 800;
+  if (qLower.includes('hempstead transit') && (rawName.includes('hemp tc') || rawName.includes('hemp trans'))) return 850;
+  if (qLower.includes('ubs arena') && rawName.includes('ubs arena')) return 850;
+  if (qLower.includes('flushing') && rawName.includes('main st') && rawName.includes('roosevelt')) return 800;
+  if (qLower.includes('great neck') && rawName.includes('great neck')) return 800;
+  if (qLower.includes('mineola') && rawName.includes('mineola')) return 800;
+  if (qLower.includes('freeport') && rawName.includes('freeport')) return 800;
+  if (qLower.includes('roosevelt field') && rawName.includes('roosevelt field')) return 800;
+
+  // Substring match
+  if (rawName.includes(qLower)) return 700;
+
+  // Normalized cleaned token match
+  const cleanedName = cleanForSearch(stop.name);
+  const cleanedQ = cleanForSearch(query);
+
+  if (cleanedName.includes(cleanedQ)) return 600;
+
+  const qTokens = cleanedQ.split(/\s+/).filter(Boolean);
+  const nameTokens = cleanedName.split(/\s+/).filter(Boolean);
+
+  let matches = 0;
+  for (const qt of qTokens) {
+    if (nameTokens.some((nt) => nt === qt || nt.startsWith(qt) || qt.startsWith(nt))) {
+      matches++;
     }
-
-    if (calendarsToLoad.length > 0) {
-      const params = new URLSearchParams();
-      params.append('loggedInUsersTz', timeZone);
-      params.append('dateFrom', dateStr);
-      params.append('dateTo', dateStr);
-      calendarsToLoad.forEach((c, idx) => {
-        params.append(`calendarsToLoad[${idx}][credentialId]`, String(c.credentialId));
-        params.append(`calendarsToLoad[${idx}][externalId]`, String(c.externalId));
-      });
-
-      const busyRes = await axios.get(
-        `https://api.cal.com/v2/calendars/busy-times?${params.toString()}`,
-        {
-          headers: { Authorization: `Bearer ${key}` },
-          timeout: 8000
-        }
-      );
-
-      const rawBusy = Array.isArray(busyRes.data?.data) ? busyRes.data.data : [];
-      for (const b of rawBusy) {
-        const s = new Date(b.start).getTime();
-        const e = new Date(b.end).getTime();
-        if (e > dayStartMs && s < dayEndMs) {
-          busyIntervals.push({
-            startIso: new Date(s).toISOString(),
-            endIso: new Date(e).toISOString(),
-            startSpoken: formatIsoToSpokenTime(new Date(s).toISOString(), timeZone),
-            endSpoken: formatIsoToSpokenTime(new Date(e).toISOString(), timeZone),
-            title: b.title || 'Busy on Calendar'
-          });
-        }
-      }
-    }
-  } catch (calBusyErr) {
-    console.warn('[Cal.com /v2/calendars/busy-times notice]:', calBusyErr.response?.data || calBusyErr.message);
   }
 
-  try {
-    const bookRes = await axios.get('https://api.cal.com/v2/bookings', {
-      params: {
-        status: 'upcoming',
-        afterStart: dayStartIso,
-        beforeEnd: dayEndIso
-      },
-      headers: {
-        Authorization: `Bearer ${key}`,
-        'cal-api-version': '2024-08-13'
-      },
-      timeout: 8000
-    });
-    const bookings = Array.isArray(bookRes.data?.data)
-      ? bookRes.data.data
-      : bookRes.data?.data?.bookings || [];
-
-    for (const bk of bookings) {
-      const start = bk.start || bk.startTime;
-      const end = bk.end || bk.endTime;
-      if (!start || !end) continue;
-      const s = new Date(start).getTime();
-      const e = new Date(end).getTime();
-      const duplicate = busyIntervals.some(
-        (existing) =>
-          Math.abs(new Date(existing.startIso).getTime() - s) < 60000 &&
-          Math.abs(new Date(existing.endIso).getTime() - e) < 60000
-      );
-      if (!duplicate) {
-        busyIntervals.push({
-          startIso: new Date(s).toISOString(),
-          endIso: new Date(e).toISOString(),
-          startSpoken: formatIsoToSpokenTime(new Date(s).toISOString(), timeZone),
-          endSpoken: formatIsoToSpokenTime(new Date(e).toISOString(), timeZone),
-          title: bk.title || 'Booked Appointment'
-        });
-      }
-    }
-  } catch (bkErr) {
-    console.warn('[Cal.com /v2/bookings lookup notice]:', bkErr.response?.data || bkErr.message);
+  if (matches > 0) {
+    return 300 + matches * 50;
   }
 
-  busyIntervals.sort((a, b) => new Date(a.startIso) - new Date(b.startIso));
+  return 0;
+}
 
-  return {
-    connectedCalendars,
-    busyIntervals
-  };
+function findBestStopMatch(stops, query) {
+  if (!stops || stops.length === 0 || !query) return null;
+  let best = null;
+  let highestScore = 0;
+
+  for (const stop of stops) {
+    const s = scoreStopMatch(stop, query);
+    if (s > highestScore) {
+      highestScore = s;
+      best = stop;
+    }
+  }
+
+  return highestScore >= 300 ? best : null;
+}
+
+async function fetchLiveETA(routeCode, stopId, stopName, directionId = 1) {
+  const normRoute = normalizeRouteCode(routeCode);
+  try {
+    const url = `${NICE_API_ENDPOINT}?getData=getETA&route_id=${encodeURIComponent(
+      normRoute
+    )}&stop_id=${encodeURIComponent(stopId)}&stop_name=${encodeURIComponent(stopName)}&direction_id=${directionId}`;
+
+    const res = await axios.get(url, { timeout: 10000 });
+    const etaData = res.data?.ResultData?.[0];
+
+    if (!etaData) {
+      return {
+        hasData: false,
+        nextBus: null,
+        followingBus: null,
+        scheduledBusAfter: null
+      };
+    }
+
+    const parseEtaField = (raw) => {
+      if (!raw || typeof raw !== 'string' || raw.trim() === '' || raw.trim() === '--') {
+        return null;
+      }
+      const parts = raw.split('|');
+      const timeVal = parts[0]?.trim() || '';
+      const flag = parts[1]?.trim().toUpperCase(); // 'R' = real-time GPS, 'S' = scheduled
+      return {
+        raw,
+        time: timeVal,
+        isRealTime: flag === 'R' || timeVal.toLowerCase().includes('due'),
+        type: flag === 'R' ? 'realtime' : 'scheduled'
+      };
+    };
+
+    return {
+      hasData: Boolean(etaData.ETA1 || etaData.ETA2 || etaData.ETA3),
+      nextBus: parseEtaField(etaData.ETA1),
+      followingBus: parseEtaField(etaData.ETA2),
+      scheduledBusAfter: parseEtaField(etaData.ETA3),
+      stopName: etaData.stopname || stopName,
+      stopId: etaData.stopid || stopId
+    };
+  } catch (err) {
+    console.error(`[fetchLiveETA ${normRoute} stop:${stopId} err]:`, err.message);
+    return {
+      hasData: false,
+      error: err.message,
+      nextBus: null,
+      followingBus: null,
+      scheduledBusAfter: null
+    };
+  }
+}
+
+async function fetchRealtimeVehicles(routeCode) {
+  const normRoute = normalizeRouteCode(routeCode);
+  try {
+    const url = `${NICE_API_ENDPOINT}?getData=getrealtime&route_id=${encodeURIComponent(normRoute)}`;
+    const res = await axios.get(url, { timeout: 8000 });
+    const vehicles = res.data?.ResultData || [];
+    return vehicles.map((v) => ({
+      vehicleId: v.vid,
+      lat: parseFloat(v.lat),
+      lon: parseFloat(v.lon),
+      destination: v.des,
+      heading: v.hdg,
+      isDelayed: v.dly === 'true'
+    }));
+  } catch (err) {
+    return [];
+  }
+}
+
+async function scrapeTimetableFallback(routeCode) {
+  const normRoute = normalizeRouteCode(routeCode);
+  try {
+    const url = `${NICE_BASE_URL}/Tools/Maps-and-Schedules/Line?route=${encodeURIComponent(normRoute)}`;
+    const res = await axios.get(url, { timeout: 12000 });
+    const html = res.data;
+    const tableMatch = html.match(/<table id="tblSchedulesdata"[^>]*>([\s\S]*?)<\/table>/i);
+    if (!tableMatch) return null;
+
+    const headers = [...tableMatch[1].matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((m) => m[1].trim());
+    const rows = [...tableMatch[1].matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)];
+    const sampleTimes = [];
+
+    for (const r of rows) {
+      const cols = [...r[1].matchAll(/<td[^>]*>([^<]+)<\/td>/g)].map((m) => m[1].trim());
+      if (cols.length > 0 && cols[0] !== '-') {
+        sampleTimes.push(cols[0]);
+      }
+    }
+
+    return {
+      timepoints: headers,
+      firstDepartures: sampleTimes.slice(0, 8)
+    };
+  } catch {
+    return null;
+  }
+}
+
+function resolveDirectionId(directionText, routeInfo, stopsDir0, stopsDir1) {
+  if (!directionText) return null;
+  const dLower = String(directionText).toLowerCase().trim();
+
+  if (dLower.includes('east') || dLower.includes('outbound') || dLower.includes('hempstead') || dLower.includes('freeport') || dLower.includes('hicksville')) {
+    return 1;
+  }
+  if (dLower.includes('west') || dLower.includes('inbound') || dLower.includes('jamaica') || dLower.includes('flushing')) {
+    return 0;
+  }
+
+  // Check if destination matches last stop of dir 0 or dir 1
+  const lastStop0 = stopsDir0[stopsDir0.length - 1]?.name.toLowerCase() || '';
+  const lastStop1 = stopsDir1[stopsDir1.length - 1]?.name.toLowerCase() || '';
+
+  if (lastStop0 && lastStop0.includes(dLower)) return 0;
+  if (lastStop1 && lastStop1.includes(dLower)) return 1;
+
+  return null;
+}
+
+function buildSpokenArrivalSummary(routeCode, stopName, directionLabel, etaResult, activeBusesCount) {
+  const routeDisplay = routeCode.toUpperCase().replace(/^N/, 'N ');
+  const next = etaResult.nextBus;
+  const following = etaResult.followingBus;
+
+  if (!next) {
+    return `I checked the live schedule on the NICE website. No upcoming ${routeDisplay} buses are currently tracking to ${stopName}. Please check the daily timetable or call 5 1 6, 2 2 8, 4 0 0 0.`;
+  }
+
+  let nextSpoken = next.time;
+  if (next.time.toLowerCase() === 'due') {
+    nextSpoken = 'arriving right now';
+  } else if (/^\d+\s*mins?$/i.test(next.time)) {
+    nextSpoken = `in approximately ${next.time}`;
+  } else {
+    nextSpoken = `at ${next.time}`;
+  }
+
+  const realTimeNote = next.isRealTime ? ' with live GPS tracking' : ' according to the schedule';
+  const dirNote = directionLabel ? ` toward ${directionLabel}` : '';
+
+  let speech = `The next ${routeDisplay} bus${dirNote} will be at your stop at ${stopName} ${nextSpoken}${realTimeNote}.`;
+
+  if (following) {
+    let followSpoken = following.time;
+    if (/^\d+\s*mins?$/i.test(following.time)) {
+      followSpoken = `in ${following.time}`;
+    } else {
+      followSpoken = `at ${following.time}`;
+    }
+    speech += ` The following bus is expected ${followSpoken}.`;
+  }
+
+  if (activeBusesCount > 0) {
+    speech += ` There are currently ${activeBusesCount} buses active on this line.`;
+  }
+
+  return speech;
 }
 
 // -----------------------------------------------------------------------------
 // Core Tool Handlers
 // -----------------------------------------------------------------------------
-const SESSION_BOOKINGS = [];
 
-async function handleCheckAvailability(args, configOverride) {
-  const config = configOverride || loadClientConfig();
+async function handleLookupNextBus(args) {
+  const rawRoute = args?.route || args?.route_id || args?.bus || 'n6';
+  const normRoute = normalizeRouteCode(rawRoute);
+  const stopQuery = args?.stop || args?.stop_name || args?.stopName || args?.intersection || args?.location || '';
+  const directionQuery = args?.direction || args?.destination || null;
 
-  if (isConfiguredKey(CALENDAR_API_KEY)) {
-    try {
-      await ensureUnrestrictedCalSetup(CALENDAR_API_KEY);
-      const timeZone = getActiveTimeZone(config);
-      const requestedDate = normalizeRequestedDate(args?.date, timeZone);
-      const requestedTime = args?.time || args?.requestedTime || null;
+  const routes = await fetchAllRoutes();
+  const routeInfo = routes.find((r) => r.id === normRoute) || {
+    id: normRoute,
+    name: `${normRoute.toUpperCase()} Line`,
+    terminals: 'Nassau County'
+  };
 
-      const { connectedCalendars, busyIntervals } = await fetchCalendarBusyTimes(
-        CALENDAR_API_KEY,
-        requestedDate,
-        timeZone
-      );
+  const serviceId = getActiveServiceId();
 
-      const busyDescriptions = busyIntervals.map(
-        (b) => `${b.startSpoken} to ${b.endSpoken}`
-      );
+  // Load stops for both directions
+  const [stops0, stops1] = await Promise.all([
+    fetchRouteStops(normRoute, 0, serviceId),
+    fetchRouteStops(normRoute, 1, serviceId)
+  ]);
 
-      let requestedTimeAvailable = true;
-      let conflictText = null;
-      if (requestedTime) {
-        try {
-          const reqStartIso = localDateTimeToIso(requestedDate, requestedTime, timeZone);
-          const reqStartMs = new Date(reqStartIso).getTime();
-          const reqEndMs = reqStartMs + 30 * 60 * 1000;
-          const conflict = busyIntervals.find((b) => {
-            const bStart = new Date(b.startIso).getTime();
-            const bEnd = new Date(b.endIso).getTime();
-            return reqStartMs < bEnd && reqEndMs > bStart;
-          });
-          if (conflict) {
-            requestedTimeAvailable = false;
-            conflictText = `${conflict.startSpoken} to ${conflict.endSpoken}`;
-          }
-        } catch {
-          // Ignore time parse error if only date was provided
-        }
-      }
+  if (!stopQuery) {
+    return {
+      success: false,
+      error: `Please tell me what stop, cross street, or intersection you are waiting at for the ${normRoute.toUpperCase()} bus.`,
+      availableSampleStops: (stops1.length > 0 ? stops1 : stops0).slice(0, 6).map((s) => s.name)
+    };
+  }
 
-      const spokenSummary =
-        busyDescriptions.length === 0
-          ? `The calendar on ${requestedDate} is completely open with zero conflicts. ANY time the caller wants is available.`
-          : `On ${requestedDate}, the ONLY busy times on the calendar are: ${busyDescriptions.join(', ')}. Every other time outside those busy blocks is completely open and available.`;
+  const preferredDir = resolveDirectionId(directionQuery, routeInfo, stops0, stops1);
 
-      return {
-        success: true,
-        source: 'live_google_and_cal_calendar',
-        business: config.businessName,
-        date: requestedDate,
-        timeZone,
-        callerPhoneDetected: args?._callerNumber || null,
-        connectedCalendars,
-        isCompletelyOpen: busyDescriptions.length === 0,
-        busyTimesOnCalendar: busyDescriptions,
-        requestedTime: requestedTime || undefined,
-        requestedTimeAvailable: requestedTime ? requestedTimeAvailable : true,
-        conflict: conflictText || undefined,
-        availabilityRule:
-          'There are NO fixed time slot restrictions. ANY time on this date is available as long as it does not overlap busyTimesOnCalendar.',
-        spokenSummary
-      };
-    } catch (calError) {
-      const errDetail = calError.response?.data?.message || calError.message;
-      console.error('[check_availability] Calendar error:', errDetail);
-      return {
-        success: false,
-        error: `Could not check calendar: ${errDetail}`
-      };
+  let targetDir = preferredDir;
+  let matchedStop = null;
+
+  if (targetDir === 0) {
+    matchedStop = findBestStopMatch(stops0, stopQuery);
+  } else if (targetDir === 1) {
+    matchedStop = findBestStopMatch(stops1, stopQuery);
+  } else {
+    // Search both directions and determine the best match
+    const match1 = findBestStopMatch(stops1, stopQuery);
+    const match0 = findBestStopMatch(stops0, stopQuery);
+
+    if (match1 && !match0) {
+      targetDir = 1;
+      matchedStop = match1;
+    } else if (match0 && !match1) {
+      targetDir = 0;
+      matchedStop = match0;
+    } else if (match1 && match0) {
+      targetDir = 1; // Default to eastbound/outbound, or compare ETAs
+      matchedStop = match1;
     }
   }
 
+  if (!matchedStop) {
+    const allStops = [...stops1, ...stops0];
+    const suggestions = allStops
+      .filter((s) => s.name.toLowerCase().includes(stopQuery.toLowerCase().slice(0, 3)))
+      .slice(0, 4)
+      .map((s) => s.name);
+
+    return {
+      success: false,
+      error: `Could not find a stop matching "${stopQuery}" on the ${normRoute.toUpperCase()} bus.`,
+      suggestions: suggestions.length > 0 ? suggestions : (stops1.slice(0, 4).map((s) => s.name)),
+      spokenSummary: `I could not find "${stopQuery}" on the ${normRoute.toUpperCase()} bus. Could you mention a nearby cross street or landmark?`
+    };
+  }
+
+  // Fetch live ETA from nicebus.com
+  const [etaResult, activeBuses] = await Promise.all([
+    fetchLiveETA(normRoute, matchedStop.stopId, matchedStop.name, targetDir !== null ? targetDir : 1),
+    fetchRealtimeVehicles(normRoute)
+  ]);
+
+  const destStop = (targetDir === 0 ? stops0 : stops1).slice(-1)[0];
+  const destinationLabel = destStop ? destStop.name : routeInfo.terminals;
+
+  const spokenText = buildSpokenArrivalSummary(
+    normRoute,
+    matchedStop.name,
+    destinationLabel,
+    etaResult,
+    activeBuses.length
+  );
+
+  const lookupResult = {
+    success: true,
+    agency: 'NICE Bus (Nassau Inter-County Express)',
+    route: normRoute.toUpperCase(),
+    routeName: routeInfo.name,
+    terminals: routeInfo.terminals,
+    stopName: matchedStop.name,
+    stopId: matchedStop.stopId,
+    directionId: targetDir !== null ? targetDir : 1,
+    destination: destinationLabel,
+    nextBusArrival: etaResult.nextBus ? etaResult.nextBus.time : 'No active bus tracking',
+    isRealTime: etaResult.nextBus ? etaResult.nextBus.isRealTime : false,
+    followingBusArrival: etaResult.followingBus ? etaResult.followingBus.time : null,
+    scheduledBusAfter: etaResult.scheduledBusAfter ? etaResult.scheduledBusAfter.time : null,
+    activeBusesOnLine: activeBuses.length,
+    spokenSummary: spokenText,
+    source: 'nicebus.com'
+  };
+
+  logLookup(lookupResult);
+  return lookupResult;
+}
+
+async function handleSearchBusStops(args) {
+  const normRoute = normalizeRouteCode(args?.route);
+  const query = args?.query || '';
+  const serviceId = getActiveServiceId();
+
+  const [stops0, stops1] = await Promise.all([
+    fetchRouteStops(normRoute, 0, serviceId),
+    fetchRouteStops(normRoute, 1, serviceId)
+  ]);
+
+  const unique = new Map();
+  for (const s of [...stops1, ...stops0]) {
+    if (!unique.has(s.stopId)) unique.set(s.stopId, s);
+  }
+
+  const allStops = Array.from(unique.values());
+  const matches = query
+    ? allStops.filter((s) => scoreStopMatch(s, query) >= 300)
+    : allStops.slice(0, 15);
+
   return {
-    success: false,
-    error:
-      'Calendar is not connected yet. Please add CALENDAR_API_KEY in Vercel Environment Variables.'
+    success: true,
+    route: normRoute.toUpperCase(),
+    query,
+    count: matches.length,
+    stops: matches.slice(0, 10).map((s) => ({ name: s.name, stopId: s.stopId })),
+    spokenSummary: `Found ${matches.length} stops matching "${query}" on the ${normRoute.toUpperCase()} bus.`
   };
 }
 
-async function handleBookAppointment(args, configOverride) {
-  const config = configOverride || loadClientConfig();
-  const {
-    patientName,
-    patientPhone,
-    patientEmail,
-    date,
-    time,
-    appointmentType = 'general_checkup',
-    reason = '',
-    _callerNumber,
-    _assistantPhoneNumber
-  } = args || {};
+async function handleGetRouteInfo(args) {
+  const normRoute = normalizeRouteCode(args?.route);
+  const routes = await fetchAllRoutes();
+  const found = routes.find((r) => r.id === normRoute);
 
-  // Automatically set the callback number to the number the customer is calling from!
-  const callbackPhone = resolveCallerPhone(patientPhone, _callerNumber) || 'Unknown-Caller-ID';
-
-  if (!patientName || !date || !time) {
+  if (!found) {
     return {
       success: false,
-      error: 'Missing required booking fields: patientName, date, and time.'
+      error: `Route ${normRoute.toUpperCase()} not found in NICE Bus route catalog.`
     };
   }
 
-  if (!isConfiguredKey(CALENDAR_API_KEY)) {
-    return {
-      success: false,
-      error: 'Cannot book appointment because CALENDAR_API_KEY is not configured.'
-    };
-  }
+  const timetable = await scrapeTimetableFallback(normRoute);
+  const activeBuses = await fetchRealtimeVehicles(normRoute);
 
-  try {
-    const { eventTypeId } = await ensureUnrestrictedCalSetup(CALENDAR_API_KEY);
-    const timeZone = getActiveTimeZone(config);
-    const normalizedDate = normalizeRequestedDate(date, timeZone);
-    const startIso = localDateTimeToIso(normalizedDate, time, timeZone);
-
-    const { busyIntervals } = await fetchCalendarBusyTimes(
-      CALENDAR_API_KEY,
-      normalizedDate,
-      timeZone
-    );
-    const reqStartMs = new Date(startIso).getTime();
-    const reqEndMs = reqStartMs + 30 * 60 * 1000;
-    const conflict = busyIntervals.find((b) => {
-      const bStart = new Date(b.startIso).getTime();
-      const bEnd = new Date(b.endIso).getTime();
-      return reqStartMs < bEnd && reqEndMs > bStart;
-    });
-
-    if (conflict) {
-      return {
-        success: false,
-        error: `That time (${time} on ${normalizedDate}) overlaps with an existing event on the calendar from ${conflict.startSpoken} to ${conflict.endSpoken}. Any time outside ${conflict.startSpoken} to ${conflict.endSpoken} is open.`
-      };
-    }
-
-    const cleanDigits = String(callbackPhone).replace(/[^\d]/g, '') || 'caller';
-    const emailToUse =
-      patientEmail && patientEmail.includes('@')
-        ? patientEmail.trim()
-        : `patient.${cleanDigits}@voice-booking.net`;
-
-    const resV2 = await axios.post(
-      'https://api.cal.com/v2/bookings',
-      {
-        start: startIso,
-        eventTypeId: Number(eventTypeId),
-        attendee: {
-          name: patientName,
-          email: emailToUse,
-          timeZone,
-          phoneNumber: callbackPhone,
-          language: 'en'
-        },
-        metadata: {
-          source: 'ai_voice_receptionist',
-          callbackNumber: callbackPhone,
-          appointmentType,
-          reason: String(reason || `Callback Number: ${callbackPhone}`)
-        }
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${CALENDAR_API_KEY.trim()}`,
-          'cal-api-version': '2024-08-13',
-          'Content-Type': 'application/json'
-        },
-        timeout: 12000
-      }
-    );
-
-    const bookingData = resV2.data?.data || resV2.data;
-    const confirmationId =
-      bookingData?.uid ||
-      bookingData?.id ||
-      `CAL-${Math.floor(100000 + Math.random() * 900000)}`;
-
-    const spokenTime = formatIsoToSpokenTime(startIso, timeZone);
-
-    // Automatically text the appointment confirmation & business details to the caller's number!
-    const smsText = `${config.businessName}: Hi ${patientName}, your ${appointmentType.replace(/_/g, ' ')} is confirmed for ${normalizedDate} at ${spokenTime}. Address: ${config.address}. Callback #: ${callbackPhone}. Confirmation: ${confirmationId}.`;
-    const smsResult = await sendSmsMessage(
-      callbackPhone !== 'Unknown-Caller-ID' ? callbackPhone : null,
-      smsText,
-      _assistantPhoneNumber
-    );
-
-    const recorded = {
-      confirmationId: String(confirmationId),
-      patientName,
-      callbackPhone,
-      date: normalizedDate,
-      time: spokenTime,
-      startIso,
-      appointmentType,
-      reason,
-      smsStatus: smsResult,
-      createdAt: new Date().toISOString()
-    };
-    SESSION_BOOKINGS.push(recorded);
-
-    return {
-      success: true,
-      source: 'live_google_and_cal_calendar',
-      confirmationId: String(confirmationId),
-      callbackPhoneUsed: callbackPhone,
-      smsConfirmation: smsResult,
-      booking: recorded,
-      spokenSummary: `Booked ${appointmentType} for ${patientName} on ${normalizedDate} at ${spokenTime} using callback number ${callbackPhone}, and texted the details. Confirmation code is ${confirmationId}.`
-    };
-  } catch (bookError) {
-    const errDetail =
-      bookError.response?.data?.error?.message ||
-      bookError.response?.data?.message ||
-      JSON.stringify(bookError.response?.data) ||
-      bookError.message;
-    console.error('[book_appointment] Booking Error:', errDetail);
-    return {
-      success: false,
-      error: `Calendar could not book ${time} on ${date}: ${errDetail}`
-    };
-  }
+  return {
+    success: true,
+    route: normRoute.toUpperCase(),
+    name: found.name,
+    terminals: found.terminals,
+    activeBusesCount: activeBuses.length,
+    timetableHighlights: timetable?.firstDepartures || null,
+    fare: '$2.90 (OMNY / MetroCard / GoMobile)',
+    servicePhone: '(516) 228-4000',
+    spokenSummary: `The ${normRoute.toUpperCase()} bus runs along ${found.name}, connecting ${found.terminals}. Fare is two dollars and ninety cents.`
+  };
 }
 
-/**
- * Dedicated tool handler to text clinic details (hours, address, confirmation info)
- * directly to the number the customer is calling from.
- */
-async function handleSendSms(args, configOverride) {
-  const config = configOverride || loadClientConfig();
-  const targetPhone = resolveCallerPhone(
-    args?.phone || args?.patientPhone,
-    args?._callerNumber
-  );
+async function handleSendBusInfoSms(args) {
+  const config = loadClientConfig();
+  const targetPhone = resolveCallerPhone(args?.phone, args?._callerNumber);
 
   if (!targetPhone) {
     return {
       success: false,
-      error: 'Could not detect the caller phone number. Please ask the caller for the phone number to text.'
+      error: 'Could not detect the rider phone number. Please provide a phone number to text.'
     };
   }
 
   const customMessage = args?.message ? String(args.message).trim() : '';
-  const fullText = customMessage
-    ? `${config.businessName}: ${customMessage} | Address: ${config.address} | Hours: ${config.hours}`
-    : `${config.businessName} Info — Address: ${config.address} (${config.landmark}). Hours: ${config.hours}. Callback number on file: ${targetPhone}.`;
+  const textBody = customMessage
+    ? `NICE Bus Transit Info: ${customMessage} | Track online at https://www.nicebus.com | Travel Info: (516) 228-4000`
+    : `NICE Bus Long Island: Track live bus schedules and arrivals at https://www.nicebus.com. Travel Information Center: (516) 228-4000. Fare is $2.90 (OMNY/MetroCard).`;
 
-  const smsResult = await sendSmsMessage(
-    targetPhone,
-    fullText,
-    args?._assistantPhoneNumber
-  );
+  const smsResult = await sendSmsMessage(targetPhone, textBody, args?._assistantPhoneNumber);
 
   return {
     success: true,
-    callbackPhone: targetPhone,
-    messageTexted: fullText,
+    phoneUsed: targetPhone,
+    messageTexted: textBody,
     smsResult,
-    spokenSummary: `Sent text message with information to the caller's number ${targetPhone}.`
-  };
-}
-
-const MOCK_PATIENTS = [
-  {
-    patientId: 'PT-1001',
-    fullName: 'Sarah Jenkins',
-    phone: '+15552345678',
-    dob: '1988-04-12',
-    insuranceProvider: 'Delta Dental',
-    notes: 'Routine visit every 6 months'
-  },
-  {
-    patientId: 'PT-1002',
-    fullName: 'Michael Torres',
-    phone: '+15558765432',
-    dob: '1979-09-25',
-    insuranceProvider: 'Cigna',
-    notes: 'Prefers morning appointments'
-  }
-];
-
-async function handleLookupPatient(args) {
-  const { phone, fullName, dob, _callerNumber } = args || {};
-  const effectivePhone = resolveCallerPhone(phone, _callerNumber);
-
-  if (!effectivePhone && !fullName) {
-    return {
-      success: false,
-      error: 'Please provide at least the phone number or full name to look up the record.'
-    };
-  }
-
-  if (isConfiguredKey(CRM_API_KEY)) {
-    try {
-      const response = await axios.get(`${CRM_API_BASE_URL}/patients/lookup`, {
-        params: { phone: effectivePhone, fullName, dob },
-        headers: { Authorization: `Bearer ${CRM_API_KEY}` },
-        timeout: 8000
-      });
-
-      return {
-        success: true,
-        source: 'live_crm_api',
-        callbackPhone: effectivePhone,
-        found: Boolean(response.data?.patient),
-        patient: response.data?.patient || null
-      };
-    } catch (apiError) {
-      console.error('[lookup_patient] Live CRM API error:', apiError.message);
-    }
-  }
-
-  const normalizedPhone = effectivePhone ? effectivePhone.replace(/[^\d]/g, '') : '';
-  const normalizedName = fullName ? fullName.trim().toLowerCase() : '';
-
-  const matchedPatient = MOCK_PATIENTS.find((p) => {
-    const pPhone = p.phone.replace(/[^\d]/g, '');
-    const phoneMatch =
-      normalizedPhone &&
-      (pPhone === normalizedPhone || pPhone.endsWith(normalizedPhone.slice(-10)));
-    const nameMatch =
-      normalizedName && p.fullName.toLowerCase().includes(normalizedName);
-    const dobMatch = !dob || p.dob === dob;
-    return (phoneMatch || nameMatch) && dobMatch;
-  });
-
-  if (!matchedPatient) {
-    return {
-      success: true,
-      source: 'crm_lookup',
-      callbackPhone: effectivePhone,
-      found: false,
-      patient: null,
-      spokenSummary: `No existing chart found for ${effectivePhone || fullName}. Using ${effectivePhone || 'their number'} as their callback number.`
-    };
-  }
-
-  return {
-    success: true,
-    source: 'crm_lookup',
-    callbackPhone: effectivePhone || matchedPatient.phone,
-    found: true,
-    patient: matchedPatient,
-    spokenSummary: `Found record for ${matchedPatient.fullName}, insured with ${matchedPatient.insuranceProvider}. Callback number set to ${effectivePhone || matchedPatient.phone}.`
+    spokenSummary: `I have texted the bus schedule and arrival details to ${targetPhone}.`
   };
 }
 
 async function executeToolByName(name, args, configOverride) {
   switch (name) {
-    case 'check_availability':
-      return handleCheckAvailability(args, configOverride);
-    case 'book_appointment':
-      return handleBookAppointment(args, configOverride);
-    case 'lookup_patient':
-      return handleLookupPatient(args);
+    case 'lookup_next_bus':
+    case 'get_bus_schedule':
+    case 'check_availability': // backward compatibility
+      return handleLookupNextBus(args);
+    case 'search_bus_stops':
+      return handleSearchBusStops(args);
+    case 'get_route_info':
+      return handleGetRouteInfo(args);
+    case 'send_bus_info_sms':
     case 'send_sms':
-      return handleSendSms(args, configOverride);
+      return handleSendBusInfoSms(args);
     default:
       return { success: false, error: `Unknown tool: ${name}` };
   }
 }
 
 // -----------------------------------------------------------------------------
-// Dynamic White-Label System Prompt & Gemini Tool Builder
+// Dynamic System Prompt & Gemini Tool Builder
 // -----------------------------------------------------------------------------
+
 function buildSystemPrompt(config) {
-  const timeZone = getActiveTimeZone(config);
-  const today = getTodayDateString(timeZone);
+  const timeZone = config?.timeZone || 'America/New_York';
+  const todayStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
+
+  const timeStr = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  }).format(new Date());
 
   return [
     `ROLE AND IDENTITY`,
-    `You are ${config.receptionistName || 'Clara'}, the AI voice receptionist for ${config.businessName} (${config.industry}).`,
-    `Current Date (${timeZone}): ${today}.`,
-    `Your primary objectives are to book appointments on the live Google Calendar, text confirmations to the caller's number, screen emergencies, and answer questions about hours and location.`,
+    `You are the official AI voice transit assistant for NICE Bus (Nassau Inter-County Express), serving Nassau County and Long Island, New York.`,
+    `Current Time in Long Island (${timeZone}): ${todayStr} at ${timeStr}.`,
+    `Your primary mission is to check live bus schedules on the official NICE Bus website and let riders know when the next bus will be at their stop.`,
     ``,
-    `STRICT VOICE OUTPUT RULES (CRITICAL)`,
+    `MANDATORY VOICE RESPONSE RULE FOR SCHEDULE LOOKUPS (CRITICAL)`,
+    `Whenever a rider asks for a bus schedule or asks when a bus is coming to their stop:`,
+    `1. Acknowledge IMMEDIATELY by saying: "Please wait one moment while I look up that schedule for you."`,
+    `2. Invoke the tool lookup_next_bus with the bus route and stop name.`,
+    `3. Deliver a concise, polite voice response stating when the next bus arrives, whether it has live GPS tracking, and when the following bus is expected.`,
+    ``,
+    `STRICT VOICE OUTPUT RULES`,
     `1. Every single sentence you speak must be under 20 words.`,
-    `2. Speak naturally and conversationally, asking only one question at a time.`,
-    `3. Never use markdown, asterisks, bullet points, numbered lists, hashes, or special formatting symbols.`,
-    `4. There are NO rigid preset time slots. Whatever time is not busy on the calendar is open and bookable.`,
-    `5. Always call check_availability for the requested date before confirming availability.`,
-    `6. Automatically use the number the customer is calling on as their callback number and SMS number.`,
+    `2. Speak naturally and conversationally, pausing after one fact or question.`,
+    `3. Never use markdown, asterisks, bullet points, numbered lists, or special symbols.`,
+    `4. Pronounce bus lines naturally (e.g., "N 6 bus", "N 20 bus", "seven minutes", "Hempstead Transit Center").`,
+    `5. If the caller does not mention their stop, ask what intersection or landmark they are at.`,
+    `6. If the rider wants the arrival times texted, call send_bus_info_sms.`,
     ``,
-    `BUSINESS INFORMATION (FAQS)`,
-    `Business Name: ${config.businessName}.`,
-    `Address: ${config.address}.`,
-    `Landmark / Parking: ${config.landmark}.`,
-    `Regular Hours: ${config.hours}.`,
-    `Closed: ${config.closedDays}.`,
-    `Insurance and Payment: ${config.acceptedInsuranceOrPayment}.`,
-    ``,
-    `APPOINTMENT BOOKING & SMS WORKFLOW`,
-    `Ask the caller what day and time they would like to come in.`,
-    `Call check_availability with the YYYY-MM-DD date and their requested time.`,
-    `If that time does not conflict with busyTimesOnCalendar, confirm it is open.`,
-    `Ask for their full name, automatically use the phone number they are calling from as their callback number, and call book_appointment.`,
-    `Tell them you have booked the appointment and texted the confirmation details to the number they are calling from.`
+    `NICE BUS TRANSIT FAQS`,
+    `Agency: NICE Bus (Nassau Inter-County Express).`,
+    `Service Area: Nassau County, Long Island, NY, connecting with Queens, LIRR, and MTA Subways.`,
+    `Fare: $2.90 per ride via contactless OMNY, MetroCard, NICE GoMobile App, or exact coins.`,
+    `Transfers: Free transfers within two hours between NICE buses and to MTA NYC subway/bus.`,
+    `Customer Service: (516) 228-4000 (Travel Information Center open Monday to Friday 7 AM - 8 PM, Sat-Sun 8 AM - 5 PM).`,
+    `Major Terminals: Hempstead Transit Center, Jamaica Bus Terminal (E, J, Z, F subway connections), Flushing Main St (7 train), Mineola Intermodal Center, Roosevelt Field Mall, and Freeport Station.`
   ].join('\n');
 }
 
-function buildGeminiTools(config) {
-  const apptTypes =
-    Array.isArray(config.appointmentTypes) && config.appointmentTypes.length > 0
-      ? config.appointmentTypes
-      : ['general_checkup', 'cleaning', 'consultation', 'emergency_exam'];
-
+function buildGeminiTools() {
   return [
     {
       functionDeclarations: [
         {
-          name: 'check_availability',
-          description: `Checks the live Google Calendar for busy events on a date. Any time not overlapping busyTimesOnCalendar is open.`,
+          name: 'lookup_next_bus',
+          description:
+            'Looks up the live NICE bus schedule and real-time next bus arrival predictions directly from the official NICE Bus website for any stop in Nassau County, Long Island.',
           parameters: {
             type: 'OBJECT',
             properties: {
-              date: {
+              route: {
                 type: 'STRING',
-                description: 'Requested date in YYYY-MM-DD format.'
+                description: 'The NICE bus route code or number (e.g., n6, n4, n20G, n22, n24, n40, n70).'
               },
-              time: {
+              stop: {
                 type: 'STRING',
-                description: 'Optional specific time the caller asked for, such as 1:30 PM.'
+                description: 'The rider stop name, cross street, intersection, landmark, or stop ID (e.g. Franklin Av, Jamaica Terminal, UBS Arena, Hempstead Transit Center, 4202).'
               },
-              appointmentType: {
+              direction: {
                 type: 'STRING',
-                enum: apptTypes,
-                description: 'Type of service or visit requested.'
-              },
-              urgency: {
-                type: 'STRING',
-                enum: ['routine', 'urgent', 'emergency'],
-                description: 'Urgency level.'
+                description: 'Optional direction of travel or destination (e.g., Eastbound, Westbound, toward Hempstead, toward Jamaica).'
               }
             },
-            required: ['date']
+            required: ['route', 'stop']
           }
         },
         {
-          name: 'book_appointment',
-          description: `Books an appointment on the live Google Calendar, sets the caller's number as the callback number, and texts them the confirmation.`,
+          name: 'search_bus_stops',
+          description: 'Searches for bus stops along a specific NICE bus route by street or landmark name.',
           parameters: {
             type: 'OBJECT',
             properties: {
-              patientName: {
+              route: {
                 type: 'STRING',
-                description: 'Full name of the customer or patient.'
+                description: 'The NICE bus route code or number (e.g., n6, n4, n20G).'
               },
-              patientPhone: {
+              query: {
                 type: 'STRING',
-                description: 'Optional callback phone number (automatically defaults to the number the customer is calling from).'
-              },
-              date: {
-                type: 'STRING',
-                description: 'Confirmed date in YYYY-MM-DD format.'
-              },
-              time: {
-                type: 'STRING',
-                description: 'Any open time requested by the caller, e.g. 1:30 PM.'
-              },
-              appointmentType: {
-                type: 'STRING',
-                enum: apptTypes,
-                description: 'Type of service or appointment.'
-              },
-              reason: {
-                type: 'STRING',
-                description: 'Brief notes on reason for visit.'
+                description: 'Street name or landmark to search for along the route.'
               }
             },
-            required: ['patientName', 'date', 'time']
+            required: ['route', 'query']
           }
         },
         {
-          name: 'send_sms',
-          description: `Sends a text message with clinic information or appointment details to the number the customer is calling from.`,
+          name: 'get_route_info',
+          description: 'Provides route details, terminals, major destinations, and service hours for any NICE bus line.',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              route: {
+                type: 'STRING',
+                description: 'The NICE bus route code or number (e.g., n6, n4, n20G).'
+              }
+            },
+            required: ['route']
+          }
+        },
+        {
+          name: 'send_bus_info_sms',
+          description: 'Texts bus schedule, next bus arrival times, or transit links directly to the rider phone number.',
           parameters: {
             type: 'OBJECT',
             properties: {
               message: {
                 type: 'STRING',
-                description: 'The information to text to the caller (e.g., appointment details, clinic address, or hours).'
+                description: 'The arrival details or stop info to text to the rider.'
               },
               phone: {
                 type: 'STRING',
-                description: 'Optional phone number override (defaults to the number the customer is calling on).'
+                description: 'Optional phone number override (defaults automatically to the caller number).'
               }
             },
             required: ['message']
-          }
-        },
-        {
-          name: 'lookup_patient',
-          description: `Looks up an existing customer or patient record using the number they are calling from or their full name.`,
-          parameters: {
-            type: 'OBJECT',
-            properties: {
-              phone: {
-                type: 'STRING',
-                description: 'Customer phone number (defaults to the number they are calling from).'
-              },
-              fullName: {
-                type: 'STRING',
-                description: 'Customer full name.'
-              },
-              dob: {
-                type: 'STRING',
-                description: 'Optional date of birth in YYYY-MM-DD format.'
-              }
-            }
           }
         }
       ]
@@ -1157,13 +890,12 @@ function buildGeminiTools(config) {
 }
 
 // -----------------------------------------------------------------------------
-// Vapi Payload Parser & Response Formatter (Automatically Extracts Caller ID)
+// Vapi Payload Parser & Response Formatter
 // -----------------------------------------------------------------------------
 function parseToolRequest(req, expectedToolName) {
   const message = req.body?.message;
   const toolCalls = message?.toolCalls || message?.toolCallList || req.body?.toolCalls;
 
-  // Extract the phone number the customer is calling from in Vapi's payload
   const detectedCallerNumber =
     message?.call?.customer?.number ||
     message?.customer?.number ||
@@ -1171,7 +903,6 @@ function parseToolRequest(req, expectedToolName) {
     req.body?.customer?.number ||
     null;
 
-  // Extract the Vapi / Twilio business phone number they dialed
   const assistantPhoneNumber =
     message?.call?.phoneNumber?.number ||
     message?.phoneNumber?.number ||
@@ -1201,12 +932,6 @@ function parseToolRequest(req, expectedToolName) {
       _callerNumber: detectedCallerNumber,
       _assistantPhoneNumber: assistantPhoneNumber
     };
-    if (!enrichedArgs.patientPhone && detectedCallerNumber) {
-      enrichedArgs.patientPhone = detectedCallerNumber;
-    }
-    if (!enrichedArgs.phone && detectedCallerNumber) {
-      enrichedArgs.phone = detectedCallerNumber;
-    }
 
     return {
       toolCallId: matchedCall.id || 'call_default',
@@ -1221,16 +946,14 @@ function parseToolRequest(req, expectedToolName) {
     toolName: expectedToolName || req.body?.toolName,
     args: {
       ...baseArgs,
-      _callerNumber: detectedCallerNumber || baseArgs.patientPhone || baseArgs.phone || null,
+      _callerNumber: detectedCallerNumber || baseArgs.phone || null,
       _assistantPhoneNumber: assistantPhoneNumber
     }
   };
 }
 
 function sendToolResponse(res, toolCallId, payload, statusCode = 200) {
-  const serializedResult =
-    typeof payload === 'string' ? payload : JSON.stringify(payload);
-
+  const serializedResult = typeof payload === 'string' ? payload : JSON.stringify(payload);
   return res.status(statusCode).json({
     results: [
       {
@@ -1243,54 +966,64 @@ function sendToolResponse(res, toolCallId, payload, statusCode = 200) {
 }
 
 // -----------------------------------------------------------------------------
-// Express Routes
+// Express Routes & APIs
 // -----------------------------------------------------------------------------
 
 app.get('/health', (_req, res) => {
   const config = loadClientConfig();
   res.status(200).json({
     status: 'ok',
+    service: 'NICE Bus AI Transit Assistant',
     business: config.businessName,
-    timeZone: getActiveTimeZone(config),
+    website: config.website,
+    timeZone: config.timeZone || 'America/New_York',
     geminiKeyConfigured: isConfiguredKey(DEFAULT_GEMINI_API_KEY),
-    liveCalendarConfigured:
-      isConfiguredKey(CALENDAR_API_KEY) ||
-      (isConfiguredKey(GOOGLE_CALENDAR_ID) && isConfiguredKey(GOOGLE_API_KEY)),
     smsConfigured:
       (isConfiguredKey(TWILIO_ACCOUNT_SID) && isConfiguredKey(TWILIO_AUTH_TOKEN)) ||
       isConfiguredKey(TEXTBELT_API_KEY) ||
-      isConfiguredKey(SMS_WEBHOOK_URL),
-    liveCrmConfigured: isConfiguredKey(CRM_API_KEY)
+      isConfiguredKey(SMS_WEBHOOK_URL)
   });
 });
 
-app.get('/api/calendar-test', async (req, res) => {
-  const config = loadClientConfig();
-  const timeZone = getActiveTimeZone(config);
-  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  const testDate =
-    req.query.date ||
-    new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).format(tomorrow);
+app.get('/api/routes', async (_req, res) => {
+  const routes = await fetchAllRoutes();
+  res.json({ routes });
+});
 
-  const result = await handleCheckAvailability({
-    date: testDate,
-    time: req.query.time || '1:30 PM',
-    appointmentType: 'general_checkup',
-    urgency: 'routine'
+app.get('/api/stops', async (req, res) => {
+  const route = req.query.route || 'n6';
+  const direction = req.query.direction !== undefined ? Number(req.query.direction) : 1;
+  const serviceId = getActiveServiceId();
+  const stops = await fetchRouteStops(route, direction, serviceId);
+  res.json({ route: normalizeRouteCode(route).toUpperCase(), direction, stops });
+});
+
+app.get('/api/next-bus', async (req, res) => {
+  const route = req.query.route || 'n6';
+  const stop = req.query.stop || 'Franklin';
+  const direction = req.query.direction;
+
+  const result = await handleLookupNextBus({ route, stop, direction });
+  res.json(result);
+});
+
+app.get('/api/bus-test', async (req, res) => {
+  const testRoute = req.query.route || 'n6';
+  const testStop = req.query.stop || 'Franklin';
+
+  const result = await handleLookupNextBus({
+    route: testRoute,
+    stop: testStop,
+    direction: req.query.direction || null
   });
 
   res.json({
-    testedDate: testDate,
-    testedTime: req.query.time || '1:30 PM',
-    timeZone: getActiveTimeZone(config),
-    calendarKeyPresent: isConfiguredKey(CALENDAR_API_KEY),
+    testedRoute: testRoute,
+    testedStop: testStop,
+    timeZone: 'America/New_York',
     result,
-    recentWebhookLogs: RECENT_WEBHOOK_LOGS
+    recentLookupLogs: RECENT_LOOKUP_LOGS.slice(0, 5),
+    recentWebhookLogs: RECENT_WEBHOOK_LOGS.slice(0, 5)
   });
 });
 
@@ -1300,19 +1033,13 @@ app.get('/api/config', (_req, res) => {
     config,
     systemPrompt: buildSystemPrompt(config),
     geminiKeyConfigured: isConfiguredKey(DEFAULT_GEMINI_API_KEY),
-    liveCalendarConfigured: isConfiguredKey(CALENDAR_API_KEY),
-    bookedAppointments: SESSION_BOOKINGS,
+    recentLookups: RECENT_LOOKUP_LOGS,
     recentWebhookLogs: RECENT_WEBHOOK_LOGS
   });
 });
 
 app.post('/api/gemini-agent', async (req, res) => {
-  const {
-    contents = [],
-    geminiApiKey,
-    model = DEFAULT_GEMINI_MODEL,
-    customConfig
-  } = req.body || {};
+  const { contents = [], geminiApiKey, model = DEFAULT_GEMINI_MODEL, customConfig } = req.body || {};
 
   const activeKey = isConfiguredKey(geminiApiKey)
     ? geminiApiKey.trim()
@@ -1322,14 +1049,13 @@ app.post('/api/gemini-agent', async (req, res) => {
 
   if (!activeKey) {
     return res.status(400).json({
-      error:
-        'No Gemini API Key provided. Enter the client Gemini API Key in the UI or set GEMINI_API_KEY in Vercel Environment Variables.'
+      error: 'No Gemini API Key provided. Enter a Gemini API Key in the UI or set GEMINI_API_KEY in Environment Variables.'
     });
   }
 
   const config = customConfig || loadClientConfig();
   const systemPrompt = buildSystemPrompt(config);
-  const tools = buildGeminiTools(config);
+  const tools = buildGeminiTools();
   const conversation = Array.isArray(contents) ? [...contents] : [];
   const executedTools = [];
 
@@ -1360,30 +1086,22 @@ app.post('/api/gemini-agent', async (req, res) => {
 
       if (!modelContent || parts.length === 0) {
         return res.json({
-          reply: 'I am sorry, could you repeat that for me?',
+          reply: 'I am sorry, could you please repeat that bus or stop for me?',
           executedTools,
-          contents: conversation,
-          bookedAppointments: SESSION_BOOKINGS
+          contents: conversation
         });
       }
 
       conversation.push(modelContent);
 
-      const functionCalls = parts
-        .filter((part) => part.functionCall)
-        .map((part) => part.functionCall);
+      const functionCalls = parts.filter((part) => part.functionCall).map((part) => part.functionCall);
 
       if (functionCalls.length === 0) {
-        const textReply = parts
-          .map((part) => part.text || '')
-          .join(' ')
-          .trim();
-
+        const textReply = parts.map((part) => part.text || '').join(' ').trim();
         return res.json({
           reply: textReply,
           executedTools,
-          contents: conversation,
-          bookedAppointments: SESSION_BOOKINGS
+          contents: conversation
         });
       }
 
@@ -1410,14 +1128,12 @@ app.post('/api/gemini-agent', async (req, res) => {
     }
 
     return res.json({
-      reply: 'I have processed that request on the calendar. How else can I help?',
+      reply: 'I checked the NICE bus schedule. How else can I help with your transit trip?',
       executedTools,
-      contents: conversation,
-      bookedAppointments: SESSION_BOOKINGS
+      contents: conversation
     });
   } catch (err) {
-    const apiErrMessage =
-      err.response?.data?.error?.message || err.message || 'Unknown Gemini API error';
+    const apiErrMessage = err.response?.data?.error?.message || err.message || 'Unknown Gemini API error';
     console.error('[gemini-agent] Error:', apiErrMessage);
     return res.status(500).json({
       error: `Gemini API Error: ${apiErrMessage}`
@@ -1426,72 +1142,87 @@ app.post('/api/gemini-agent', async (req, res) => {
 });
 
 // Vapi Tool Webhooks
-app.post('/webhooks/check_availability', async (req, res) => {
-  const { toolCallId, args } = parseToolRequest(req, 'check_availability');
+app.post('/webhooks/lookup_next_bus', async (req, res) => {
+  const { toolCallId, args } = parseToolRequest(req, 'lookup_next_bus');
   try {
-    const result = await handleCheckAvailability(args);
-    logWebhookCall('/webhooks/check_availability', args, result);
+    const result = await handleLookupNextBus(args);
+    logWebhookCall('/webhooks/lookup_next_bus', args, result);
     return sendToolResponse(res, toolCallId, result);
   } catch (error) {
-    console.error('Error in /webhooks/check_availability:', error);
+    console.error('Error in /webhooks/lookup_next_bus:', error);
     return sendToolResponse(
       res,
       toolCallId,
-      { success: false, error: 'Internal server error while checking calendar availability.' },
+      { success: false, error: 'Internal server error while looking up NICE bus schedule.' },
       500
     );
   }
 });
 
-app.post('/webhooks/book_appointment', async (req, res) => {
-  const { toolCallId, args } = parseToolRequest(req, 'book_appointment');
+app.post('/webhooks/search_bus_stops', async (req, res) => {
+  const { toolCallId, args } = parseToolRequest(req, 'search_bus_stops');
   try {
-    const result = await handleBookAppointment(args);
-    logWebhookCall('/webhooks/book_appointment', args, result);
+    const result = await handleSearchBusStops(args);
+    logWebhookCall('/webhooks/search_bus_stops', args, result);
     return sendToolResponse(res, toolCallId, result);
   } catch (error) {
-    console.error('Error in /webhooks/book_appointment:', error);
+    console.error('Error in /webhooks/search_bus_stops:', error);
     return sendToolResponse(
       res,
       toolCallId,
-      { success: false, error: 'Internal server error while booking calendar appointment.' },
+      { success: false, error: 'Internal server error searching bus stops.' },
       500
     );
   }
+});
+
+app.post('/webhooks/get_route_info', async (req, res) => {
+  const { toolCallId, args } = parseToolRequest(req, 'get_route_info');
+  try {
+    const result = await handleGetRouteInfo(args);
+    logWebhookCall('/webhooks/get_route_info', args, result);
+    return sendToolResponse(res, toolCallId, result);
+  } catch (error) {
+    console.error('Error in /webhooks/get_route_info:', error);
+    return sendToolResponse(
+      res,
+      toolCallId,
+      { success: false, error: 'Internal server error fetching route info.' },
+      500
+    );
+  }
+});
+
+app.post('/webhooks/send_bus_info_sms', async (req, res) => {
+  const { toolCallId, args } = parseToolRequest(req, 'send_bus_info_sms');
+  try {
+    const result = await handleSendBusInfoSms(args);
+    logWebhookCall('/webhooks/send_bus_info_sms', args, result);
+    return sendToolResponse(res, toolCallId, result);
+  } catch (error) {
+    console.error('Error in /webhooks/send_bus_info_sms:', error);
+    return sendToolResponse(
+      res,
+      toolCallId,
+      { success: false, error: 'Internal server error sending bus info SMS.' },
+      500
+    );
+  }
+});
+
+// Backward compatibility alias endpoints
+app.post('/webhooks/check_availability', async (req, res) => {
+  const { toolCallId, args } = parseToolRequest(req, 'lookup_next_bus');
+  const result = await handleLookupNextBus(args);
+  logWebhookCall('/webhooks/check_availability (alias)', args, result);
+  return sendToolResponse(res, toolCallId, result);
 });
 
 app.post('/webhooks/send_sms', async (req, res) => {
-  const { toolCallId, args } = parseToolRequest(req, 'send_sms');
-  try {
-    const result = await handleSendSms(args);
-    logWebhookCall('/webhooks/send_sms', args, result);
-    return sendToolResponse(res, toolCallId, result);
-  } catch (error) {
-    console.error('Error in /webhooks/send_sms:', error);
-    return sendToolResponse(
-      res,
-      toolCallId,
-      { success: false, error: 'Internal server error while sending SMS.' },
-      500
-    );
-  }
-});
-
-app.post('/webhooks/lookup_patient', async (req, res) => {
-  const { toolCallId, args } = parseToolRequest(req, 'lookup_patient');
-  try {
-    const result = await handleLookupPatient(args);
-    logWebhookCall('/webhooks/lookup_patient', args, result);
-    return sendToolResponse(res, toolCallId, result);
-  } catch (error) {
-    console.error('Error in /webhooks/lookup_patient:', error);
-    return sendToolResponse(
-      res,
-      toolCallId,
-      { success: false, error: 'Internal server error while looking up patient.' },
-      500
-    );
-  }
+  const { toolCallId, args } = parseToolRequest(req, 'send_bus_info_sms');
+  const result = await handleSendBusInfoSms(args);
+  logWebhookCall('/webhooks/send_sms (alias)', args, result);
+  return sendToolResponse(res, toolCallId, result);
 });
 
 app.post('/webhooks/vapi', async (req, res) => {
@@ -1515,9 +1246,9 @@ if (require.main === module) {
   const config = loadClientConfig();
   app.listen(PORT, () => {
     console.log(`=============================================================`);
-    console.log(`${config.businessName} - Open Google Calendar + SMS AI Receptionist`);
-    console.log(`Web Receptionist & Demo Studio: http://localhost:${PORT}`);
-    console.log(`Calendar Diagnostic Test:       http://localhost:${PORT}/api/calendar-test`);
+    console.log(`${config.businessName} - Live Website Schedule AI Assistant`);
+    console.log(`Interactive Web Demo Studio:  http://localhost:${PORT}`);
+    console.log(`Diagnostic Bus Test Endpoint: http://localhost:${PORT}/api/bus-test?route=n6&stop=Franklin`);
     console.log(`=============================================================`);
   });
 }

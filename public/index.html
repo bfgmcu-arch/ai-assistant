@@ -3,19 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>White-Label AI Voice Receptionist Studio</title>
+  <title>NICE Bus — Live Voice & Schedule AI Assistant (Long Island, NY)</title>
   <style>
     :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --panel-alt: #334155;
+      --bg: #0b1324;
+      --panel: #132238;
+      --panel-alt: #1e3352;
       --text: #f8fafc;
       --muted: #94a3b8;
-      --accent: #38bdf8;
-      --accent-hover: #0284c7;
-      --success: #22c55e;
-      --danger: #ef4444;
-      --border: #334155;
+      --nice-blue: #002D56;
+      --nice-blue-light: #0284c7;
+      --nice-orange: #EF853F;
+      --nice-orange-hover: #d96d24;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --border: #243956;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -27,40 +29,82 @@
       flex-direction: column;
     }
     header {
-      padding: 16px 24px;
-      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      border-bottom: 2px solid var(--nice-orange);
       display: flex;
       justify-content: space-between;
       align-items: center;
-      background: rgba(30, 41, 59, 0.85);
+      background: var(--nice-blue);
       flex-wrap: wrap;
       gap: 12px;
     }
     .brand {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 14px;
+    }
+    .brand-logo {
+      background: var(--nice-orange);
+      color: #fff;
+      font-weight: 900;
+      font-size: 18px;
+      letter-spacing: 0.08em;
+      padding: 6px 14px;
+      border-radius: 6px;
+      text-transform: uppercase;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+    }
+    .brand-text h1 {
+      font-size: 17px;
+      font-weight: 700;
+      color: #fff;
+      line-height: 1.2;
+    }
+    .brand-text p {
+      font-size: 12px;
+      color: #bae6fd;
     }
     .badge {
-      background: rgba(56, 189, 248, 0.15);
-      color: var(--accent);
-      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(16, 185, 129, 0.2);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.4);
       padding: 4px 10px;
       border-radius: 999px;
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .badge-dot {
+      width: 7px;
+      height: 7px;
+      background: #10b981;
+      border-radius: 50%;
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(1.3); }
     }
     .presets {
       display: flex;
-      gap: 8px;
+      gap: 6px;
       flex-wrap: wrap;
+      align-items: center;
+    }
+    .preset-label {
+      font-size: 12px;
+      color: #94a3b8;
+      font-weight: 600;
+      margin-right: 4px;
     }
     button {
       cursor: pointer;
       border: none;
-      border-radius: 8px;
-      padding: 8px 14px;
-      font-size: 13px;
+      border-radius: 6px;
+      padding: 7px 12px;
+      font-size: 12px;
       font-weight: 600;
       transition: all 0.15s ease;
     }
@@ -69,67 +113,156 @@
       color: var(--text);
       border: 1px solid var(--border);
     }
-    .btn-preset:hover {
-      border-color: var(--accent);
-      color: var(--accent);
+    .btn-preset:hover, .btn-preset.active {
+      border-color: var(--nice-orange);
+      background: rgba(239, 133, 63, 0.2);
+      color: #fff;
     }
     .btn-primary {
-      background: var(--accent);
-      color: #0f172a;
+      background: var(--nice-orange);
+      color: #fff;
     }
     .btn-primary:hover {
-      background: var(--accent-hover);
-      color: #fff;
+      background: var(--nice-orange-hover);
+    }
+    .btn-outline {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-outline:hover {
+      border-color: var(--nice-orange);
+      color: var(--nice-orange);
     }
     .layout {
       display: grid;
-      grid-template-columns: 360px 1fr 360px;
+      grid-template-columns: 370px 1fr 360px;
       gap: 16px;
       padding: 16px;
       flex: 1;
     }
-    @media (max-width: 1100px) {
+    @media (max-width: 1200px) {
       .layout { grid-template-columns: 1fr; }
     }
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 10px;
       padding: 16px;
       display: flex;
       flex-direction: column;
       gap: 12px;
     }
     .card h2 {
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 700;
-      color: var(--accent);
+      color: var(--nice-orange);
       text-transform: uppercase;
       letter-spacing: 0.05em;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
     }
     label {
       display: block;
-      font-size: 12px;
+      font-size: 11px;
       color: var(--muted);
       margin-bottom: 4px;
       font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
     }
     input, textarea, select {
       width: 100%;
-      background: #0f172a;
+      background: #091220;
       border: 1px solid var(--border);
       color: var(--text);
       padding: 8px 10px;
       border-radius: 6px;
       font-size: 13px;
     }
-    textarea { resize: vertical; min-height: 54px; }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--nice-orange);
+    }
+    .live-tracker-result {
+      background: #08101e;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      margin-top: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .tracker-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .route-pill {
+      background: var(--nice-orange);
+      color: #fff;
+      font-weight: 800;
+      font-size: 13px;
+      padding: 3px 10px;
+      border-radius: 4px;
+    }
+    .eta-box {
+      background: rgba(239, 133, 63, 0.12);
+      border: 1px solid rgba(239, 133, 63, 0.35);
+      border-radius: 8px;
+      padding: 12px;
+      text-align: center;
+      margin: 6px 0;
+    }
+    .eta-label {
+      font-size: 11px;
+      color: #94a3b8;
+      text-transform: uppercase;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+    }
+    .eta-value {
+      font-size: 26px;
+      font-weight: 800;
+      color: #fff;
+      margin: 4px 0;
+    }
+    .eta-live-tag {
+      font-size: 10px;
+      font-weight: 700;
+      background: rgba(16, 185, 129, 0.25);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      padding: 2px 8px;
+      border-radius: 999px;
+      display: inline-block;
+    }
+    .eta-secondary {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #cbd5e1;
+      padding: 6px 0;
+      border-top: 1px dashed var(--border);
+    }
+    .transit-info-box {
+      background: rgba(0, 45, 86, 0.4);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #cbd5e1;
+    }
+    .transit-info-box strong { color: #fff; }
     .chat-box {
       flex: 1;
-      min-height: 360px;
-      max-height: 500px;
+      min-height: 380px;
+      max-height: 520px;
       overflow-y: auto;
-      background: #0b1120;
+      background: #08101e;
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 14px;
@@ -138,21 +271,65 @@
       gap: 10px;
     }
     .msg {
-      max-width: 82%;
+      max-width: 85%;
       padding: 10px 14px;
       border-radius: 12px;
-      font-size: 14px;
+      font-size: 13.5px;
       line-height: 1.45;
     }
     .msg.agent {
-      background: #1e293b;
-      border: 1px solid #334155;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
       align-self: flex-start;
+      border-bottom-left-radius: 2px;
     }
     .msg.user {
-      background: #0284c7;
+      background: var(--nice-blue-light);
       color: #fff;
       align-self: flex-end;
+      border-bottom-right-radius: 2px;
+    }
+    .msg.moment-wait {
+      background: rgba(239, 133, 63, 0.15);
+      border: 1px solid rgba(239, 133, 63, 0.4);
+      color: #fed7aa;
+      font-style: italic;
+      align-self: flex-start;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(239, 133, 63, 0.3);
+      border-top-color: var(--nice-orange);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    .chip-list {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 4px;
+    }
+    .chip {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      color: #bae6fd;
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .chip:hover {
+      background: var(--nice-orange);
+      color: #fff;
+      border-color: var(--nice-orange);
     }
     .controls {
       display: flex;
@@ -160,569 +337,567 @@
       align-items: center;
     }
     .btn-mic {
-      background: #ef4444;
-      color: #fff;
-      padding: 10px 16px;
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      width: 44px;
+      height: 40px;
       display: flex;
       align-items: center;
-      gap: 6px;
+      justify-content: center;
+      border-radius: 6px;
     }
-    .btn-mic.listening {
-      background: #22c55e;
-      animation: pulse 1.2s infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.65; }
+    .btn-mic.recording {
+      background: #ef4444;
+      color: #fff;
+      border-color: #ef4444;
+      animation: pulse 1s infinite;
     }
     .log-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
       max-height: 240px;
       overflow-y: auto;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px;
+      background: #08101e;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 11px;
+      font-family: monospace;
     }
     .log-item {
-      background: #0b1120;
-      border-left: 3px solid var(--accent);
-      padding: 8px 10px;
+      background: #0d1a2d;
+      padding: 6px 8px;
       border-radius: 4px;
-    }
-    .booking-item {
-      background: rgba(34, 197, 94, 0.1);
-      border: 1px solid rgba(34, 197, 94, 0.35);
-      padding: 10px;
-      border-radius: 8px;
-      font-size: 13px;
-    }
-    .export-row {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
+      border-left: 3px solid var(--nice-orange);
+      word-break: break-all;
     }
     .small-note {
-      font-size: 12px;
+      font-size: 11px;
       color: var(--muted);
-      line-height: 1.4;
+      text-align: center;
+      padding: 8px;
+    }
+    .direction-toggle {
+      display: flex;
+      gap: 4px;
+    }
+    .direction-toggle button {
+      flex: 1;
+      padding: 6px;
+      background: var(--panel-alt);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-size: 11px;
+    }
+    .direction-toggle button.active {
+      background: var(--nice-blue);
+      color: #fff;
+      border-color: var(--nice-orange);
     }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
-      <h1 id="headerTitle" style="font-size: 18px;">Smith Family Dental — AI Receptionist</h1>
-      <span class="badge">White-Label Client Edition</span>
+      <div class="brand-logo">NICE</div>
+      <div class="brand-text">
+        <h1 id="headerTitle">NICE Bus (Nassau Inter-County Express)</h1>
+        <p>Official Long Island AI Voice & Real-Time Schedule Assistant</p>
+      </div>
     </div>
     <div class="presets">
-      <button class="btn-preset" onclick="loadPreset('dental')">Dental Clinic Preset</button>
-      <button class="btn-preset" onclick="loadPreset('hvac')">HVAC & Plumbing Preset</button>
-      <button class="btn-preset" onclick="loadPreset('medspa')">MedSpa Preset</button>
-      <button class="btn-preset" onclick="loadPreset('law')">Law Firm Preset</button>
+      <span class="preset-label">Quick Lines:</span>
+      <button class="btn-preset active" onclick="selectRoutePreset('n6', 'Franklin Av')">n6 (Hempstead Tp)</button>
+      <button class="btn-preset" onclick="selectRoutePreset('n4', 'Central Av')">n4 (Merrick Rd)</button>
+      <button class="btn-preset" onclick="selectRoutePreset('n20g', 'Great Neck Sta')">n20G (Northern Bl)</button>
+      <button class="btn-preset" onclick="selectRoutePreset('n22', 'Roosevelt Field')">n22 (Hillside Av)</button>
+      <button class="btn-preset" onclick="selectRoutePreset('n24', 'Mineola Sta')">n24 (Jericho Tp)</button>
+      <button class="btn-preset" onclick="selectRoutePreset('n15', 'Long Beach')">n15 (Long Beach Rd)</button>
+    </div>
+    <div>
+      <span class="badge"><span class="badge-dot"></span> Live NICE Web Tracking Active</span>
     </div>
   </header>
 
   <main class="layout">
-    <!-- Left Column: White-Label Business Config & Client API Key -->
+    <!-- PANEL 1: LIVE SCHEDULE LOOKUP WIDGET -->
     <section class="card">
-      <h2>1. Client Configuration & Key</h2>
-      <p class="small-note">
-        Works 100% in the browser using the client's Gemini API key (no local server required), or via your deployed Vercel cloud backend.
-      </p>
+      <h2>
+        <span>1. Live Schedule & Tracker</span>
+        <button class="btn-outline" style="padding: 3px 8px; font-size: 10px;" onclick="refreshCurrentBus()">Refresh</button>
+      </h2>
       <div>
-        <label>Client Gemini API Key (BYOK)</label>
-        <input type="password" id="geminiKey" placeholder="AIzaSy... (or leave blank if set in server .env)" />
+        <label>Select Bus Route</label>
+        <select id="routeSelect" onchange="onRouteChange()">
+          <option value="n6" selected>n6 — Hempstead Tp Local (Jamaica to Hempstead)</option>
+          <option value="n6x">n6X — Hempstead Tp Express</option>
+          <option value="n4">n4 — Merrick Rd Local (Jamaica to Freeport)</option>
+          <option value="n4x">n4X — Merrick Rd Express</option>
+          <option value="n20g">n20G — Northern Bl (Flushing to Great Neck)</option>
+          <option value="n20h">n20H — Northern Bl (Great Neck to Hicksville)</option>
+          <option value="n20x">n20X — Northern Bl Express (Flushing to Roslyn)</option>
+          <option value="n21">n21 — Northern Bl / Shore Rd (Flushing to Glen Cove)</option>
+          <option value="n22">n22 — Hillside Av Local (Jamaica to Hicksville / Roosevelt Field)</option>
+          <option value="n22x">n22X — Hillside Av Express</option>
+          <option value="n24">n24 — Jericho Tp (Jamaica to Mineola / East Meadow)</option>
+          <option value="n15">n15 — Woodfield Rd / Long Beach Rd (Hempstead to Long Beach)</option>
+          <option value="n16">n16 — Hempstead Av / Franklin St (Rockville Centre to Hempstead)</option>
+          <option value="n19">n19 — Merrick Rd (Freeport to Sunrise Mall)</option>
+          <option value="n25">n25 — Franklin Av / New Hyde Park Rd (Great Neck to Lynbrook)</option>
+          <option value="n33">n33 — Long Beach to Far Rockaway</option>
+          <option value="n35">n35 — Grand Av / Clinton Rd (Baldwin to Westbury)</option>
+          <option value="n40">n40 — Nassau Rd (Mineola to Freeport)</option>
+          <option value="n70">n70 — Hempstead Tp (Hempstead to Melville)</option>
+          <option value="n71">n71 — SR-110 / Carmans Rd (Hempstead to Amityville)</option>
+          <option value="nelfx">ELFX — Elmont Flexi Shuttle (UBS Arena)</option>
+        </select>
       </div>
+
       <div>
-        <label>Business Name</label>
-        <input type="text" id="businessName" value="Smith Family Dental" oninput="syncTitle()" />
+        <label>Direction</label>
+        <div class="direction-toggle">
+          <button id="dirBtn1" class="active" onclick="setDirection(1)">Eastbound / Outbound</button>
+          <button id="dirBtn0" onclick="setDirection(0)">Westbound / Inbound</button>
+        </div>
       </div>
+
       <div>
-        <label>Industry</label>
-        <input type="text" id="industry" value="Healthcare / Dental Clinic" />
+        <label>Stop / Intersection / Landmark</label>
+        <input type="text" id="stopInput" value="Franklin Av" placeholder="Enter cross street, stop name, or ID" />
       </div>
-      <div>
-        <label>Receptionist Name</label>
-        <input type="text" id="receptionistName" value="Clara" />
+
+      <button class="btn-primary" onclick="lookupNextBusDirect()">Check Next Bus Arrival</button>
+
+      <div id="liveTrackerCard" class="live-tracker-result">
+        <div class="tracker-header">
+          <span id="trackerRoutePill" class="route-pill">N6</span>
+          <span id="trackerLiveStatus" class="eta-live-tag">LIVE GPS</span>
+        </div>
+        <div style="font-size: 13px; font-weight: 700; color: #fff;" id="trackerStopName">Franklin Av / Hempstead</div>
+        <div style="font-size: 11px; color: #94a3b8;" id="trackerDestination">Toward Hemp Trans Ctr / Jackson</div>
+
+        <div class="eta-box">
+          <div class="eta-label">Next Bus Arrives In:</div>
+          <div class="eta-value" id="trackerNextBus">Loading...</div>
+          <div style="font-size: 11px; color: #cbd5e1;" id="trackerSpokenMini">Checking live nicebus.com schedule...</div>
+        </div>
+
+        <div class="eta-secondary">
+          <span>Following Bus:</span>
+          <strong id="trackerFollowingBus">--</strong>
+        </div>
+        <div class="eta-secondary">
+          <span>Scheduled Bus After:</span>
+          <strong id="trackerScheduledBus">--</strong>
+        </div>
+        <div class="eta-secondary">
+          <span>Active Buses on Line:</span>
+          <strong id="trackerActiveBuses">--</strong>
+        </div>
+
+        <button class="btn-outline" style="margin-top: 6px; padding: 6px;" onclick="speakCurrentResult()">
+          🔊 Hear Spoken Announcement
+        </button>
       </div>
-      <div>
-        <label>Address & Landmark</label>
-        <input type="text" id="address" value="742 Evergreen Terrace, Suite 200, Springfield (Across from Memorial Park)" />
-      </div>
-      <div>
-        <label>Business Hours</label>
-        <input type="text" id="hours" value="Mon-Fri 8 AM to 5 PM, Sat 9 AM to 1 PM" />
-      </div>
-      <div>
-        <label>Services / Appointment Types (comma-separated)</label>
-        <input type="text" id="services" value="general_checkup, cleaning, consultation, root_canal_or_crown, emergency_exam" />
-      </div>
-      <div>
-        <label>Emergency Triage Rule</label>
-        <textarea id="emergencyRule">Screen for trouble breathing, swallowing, or uncontrolled bleeding (direct to 911). For severe pain or broken tooth, offer the 08:15 AM Emergency Triage slot.</textarea>
-      </div>
-      <div class="export-row">
-        <button class="btn-preset" onclick="exportClientPackage()">Download Client Config & Vapi JSON</button>
-        <button class="btn-preset" onclick="resetConversation()">Reset Call</button>
+
+      <div class="transit-info-box">
+        <strong>NICE Bus Rider Guide</strong><br/>
+        • <strong>Fare:</strong> $2.90 (OMNY tap to pay, MetroCard, GoMobile app, exact coins)<br/>
+        • <strong>Transfers:</strong> Free 2-hour transfer to NICE and MTA NYC Subway/Bus<br/>
+        • <strong>Travel Info Hotline:</strong> (516) 228-4000 (Mon-Fri 7 AM-8 PM, Sat-Sun 8 AM-5 PM)<br/>
+        • <strong>Able-Ride Paratransit:</strong> 100% ADA wheelchair accessible
       </div>
     </section>
 
-    <!-- Center Column: Live Voice & Chat Receptionist -->
+    <!-- PANEL 2: AI VOICE & CHAT ASSISTANT -->
     <section class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h2>2. Live Voice & Chat Receptionist</h2>
-        <label style="display:flex; align-items:center; gap:6px; margin:0; cursor:pointer;">
-          <input type="checkbox" id="ttsToggle" checked style="width:auto;" /> Speak Responses Aloud
+      <h2>
+        <span>2. AI Voice & Phone Assistant</span>
+        <label style="margin: 0; display: inline-flex; align-items: center; gap: 4px; font-size: 11px;">
+          <input type="checkbox" id="ttsToggle" checked style="width: auto; margin: 0;" /> Read aloud
         </label>
+      </h2>
+
+      <div id="chatBox" class="chat-box">
+        <div class="msg agent">
+          Hello! I am the NICE Bus Transit Assistant. Ask me when your next bus is coming, and I will check the live schedule on nicebus.com for your stop!
+        </div>
       </div>
 
-      <div id="chatBox" class="chat-box"></div>
+      <div class="chip-list">
+        <span class="chip" onclick="askPreset('When is the next n6 bus at Franklin Avenue?')">"Next n6 at Franklin Ave"</span>
+        <span class="chip" onclick="askPreset('When does the n4 bus arrive at Freeport Station?')">"Next n4 at Freeport Station"</span>
+        <span class="chip" onclick="askPreset('When is the next n20G bus at Great Neck Station?')">"Next n20G at Great Neck"</span>
+        <span class="chip" onclick="askPreset('How much is the bus fare and can I use OMNY?')">"Fare & OMNY info"</span>
+        <span class="chip" onclick="askPreset('What time does the n22 run to Roosevelt Field?')">"n22 to Roosevelt Field"</span>
+      </div>
 
       <div class="controls">
-        <button id="micBtn" class="btn-mic" onclick="toggleMic()">
-          <span id="micLabel">Speak</span>
-        </button>
-        <input
-          type="text"
-          id="userInput"
-          placeholder="Say or type: 'What slots are open tomorrow for a cleaning?'..."
-          onkeydown="if(event.key==='Enter') sendUserMessage()"
-        />
+        <button id="micBtn" class="btn-mic" title="Speak to Assistant" onclick="toggleSpeech()">🎤</button>
+        <input type="text" id="userInput" placeholder="Ask for a bus schedule or stop (e.g. 'When is the next n6 bus at Franklin Ave?')" onkeydown="if(event.key==='Enter') sendUserMessage()" />
         <button class="btn-primary" onclick="sendUserMessage()">Send</button>
       </div>
-      <p class="small-note">
-        Strict guardrails enforced: under 20 words per sentence, zero markdown, and mandatory <code>check_availability</code> tool verification before quoting any times.
-      </p>
     </section>
 
-    <!-- Right Column: Real-Time Tool Calls & Live Bookings -->
+    <!-- PANEL 3: DIAGNOSTICS & VAPI CONFIGURATION -->
     <section class="card">
-      <h2>3. Live Tool Calls & Schedule</h2>
+      <h2>
+        <span>3. Diagnostics & Vapi Export</span>
+        <button class="btn-outline" style="padding: 3px 8px; font-size: 10px;" onclick="downloadVapiConfig()">Export Vapi JSON</button>
+      </h2>
+
       <div>
-        <label>Booked Appointments (Session)</label>
-        <div id="bookingsList" class="log-list">
-          <div class="small-note">No appointments booked yet. Ask the receptionist to check availability and book a slot!</div>
+        <label>Client Gemini API Key (Optional)</label>
+        <input type="password" id="geminiApiKey" placeholder="Uses server environment GEMINI_API_KEY if blank" />
+      </div>
+
+      <div>
+        <label>Recent Bus Lookups</label>
+        <div id="lookupsList" class="log-list">
+          <div class="small-note">No recent lookups yet.</div>
         </div>
       </div>
 
-      <div style="margin-top: 8px;">
-        <label>Function Call Trace (check_availability / book_appointment / lookup_patient)</label>
-        <div id="toolLogs" class="log-list">
-          <div class="small-note">Waiting for first tool call...</div>
+      <div>
+        <label>Webhook Request Trace (/webhooks/lookup_next_bus)</label>
+        <div id="webhookLogs" class="log-list">
+          <div class="small-note">Waiting for live webhook calls...</div>
         </div>
+      </div>
+
+      <div class="transit-info-box" style="margin-top: auto;">
+        <strong>Phone Call Integration (Vapi)</strong><br/>
+        When callers dial the NICE voice line, Vapi automatically triggers:
+        <code style="color: #fed7aa; display: block; margin: 4px 0;">/webhooks/lookup_next_bus</code>
+        with the automatic "Please wait one moment while I look up that schedule" audio notice.
       </div>
     </section>
   </main>
 
   <script>
-    const PRESETS = {
-      dental: {
-        businessName: 'Smith Family Dental',
-        industry: 'Healthcare / Dental Clinic',
-        receptionistName: 'Clara',
-        address: '742 Evergreen Terrace, Suite 200, Springfield (Across from Memorial Park)',
-        hours: 'Mon-Fri 8 AM to 5 PM, Sat 9 AM to 1 PM',
-        services: 'general_checkup, cleaning, consultation, root_canal_or_crown, emergency_exam',
-        emergencyRule: 'Screen for trouble breathing, swallowing, or uncontrolled bleeding (direct to 911). For severe pain or broken tooth, offer the 08:15 AM Emergency Triage slot.'
-      },
-      hvac: {
-        businessName: 'Apex Heating, Cooling & Plumbing',
-        industry: 'Home Services / HVAC & Plumbing',
-        receptionistName: 'Maya',
-        address: '1200 Industrial Parkway, Serving the Greater Metro Area',
-        hours: 'Mon-Sat 7 AM to 7 PM, 24/7 Emergency Dispatch',
-        services: 'ac_repair, furnace_tuneup, burst_pipe_repair, drain_cleaning, free_estimate',
-        emergencyRule: 'If caller smells gas or carbon monoxide alarm is sounding, tell them to evacuate immediately and call 911. For active water leaks or no heat in freezing weather, offer the 08:15 AM Emergency Dispatch slot.'
-      },
-      medspa: {
-        businessName: 'Lumiere Aesthetics & MedSpa',
-        industry: 'Beauty & Medical Aesthetics',
-        receptionistName: 'Sophie',
-        address: '450 Rodeo Boulevard, Suite 110 (Valet parking available)',
-        hours: 'Tue-Sat 9 AM to 6 PM, Closed Sun-Mon',
-        services: 'hydrafacial, botox_consultation, laser_hair_removal, microneedling, chemical_peel',
-        emergencyRule: 'If a post-procedure client has severe vision changes, blanching skin, or difficulty breathing, instruct them to seek immediate emergency medical care.'
-      },
-      law: {
-        businessName: 'Carter & Associates Law Group',
-        industry: 'Legal Services / Personal Injury & Family Law',
-        receptionistName: 'Elena',
-        address: '800 Courthouse Square, 4th Floor',
-        hours: 'Mon-Fri 8:30 AM to 5:30 PM',
-        services: 'free_case_evaluation, personal_injury_intake, family_law_consultation, document_review',
-        emergencyRule: 'If the caller is in immediate physical danger or calling from an active accident scene, instruct them to call 911 first. For urgent court deadlines tomorrow, offer the 08:15 AM Urgent Attorney Consult slot.'
-      }
-    };
-
-    const MOCK_PATIENTS = [
-      {
-        patientId: 'PT-1001',
-        fullName: 'Sarah Jenkins',
-        phone: '+15552345678',
-        dob: '1988-04-12',
-        notes: 'Returning VIP client'
-      },
-      {
-        patientId: 'PT-1002',
-        fullName: 'Michael Torres',
-        phone: '+15558765432',
-        dob: '1979-09-25',
-        notes: 'Prefers morning slots'
-      }
-    ];
-
-    let bookedAppointments = [];
+    let currentDirection = 1;
+    let lastLookupResult = null;
     let conversationContents = [];
     let recognition = null;
     let isListening = false;
 
-    function getActiveConfig() {
-      const services = document.getElementById('services').value
-        .split(',')
-        .map(s => s.trim())
-        .filter(Boolean);
-      return {
-        businessName: document.getElementById('businessName').value.trim(),
-        industry: document.getElementById('industry').value.trim(),
-        receptionistName: document.getElementById('receptionistName').value.trim(),
-        address: document.getElementById('address').value.trim(),
-        landmark: document.getElementById('address').value.trim(),
-        hours: document.getElementById('hours').value.trim(),
-        closedDays: 'Sundays and major holidays',
-        acceptedInsuranceOrPayment: 'All major credit cards and standard plans accepted',
-        appointmentTypes: services.length ? services : ['consultation'],
-        emergencyProtocol: {
-          enabled: true,
-          lifeThreateningSymptoms: document.getElementById('emergencyRule').value.trim(),
-          lifeThreateningAction: 'Follow the emergency triage rule strictly.',
-          urgentSymptoms: 'Urgent same-day need',
-          urgentSlotLabel: '08:15 AM (Emergency Priority)'
-        },
-        defaultAvailableSlots: ['09:00 AM', '10:30 AM', '02:00 PM', '03:30 PM']
-      };
+    function selectRoutePreset(route, stop) {
+      document.getElementById('routeSelect').value = route;
+      document.getElementById('stopInput').value = stop;
+      lookupNextBusDirect();
     }
 
-    function syncTitle() {
-      const cfg = getActiveConfig();
-      document.getElementById('headerTitle').textContent = `${cfg.businessName} — AI Receptionist`;
+    function onRouteChange() {
+      lookupNextBusDirect();
     }
 
-    function loadPreset(key) {
-      const p = PRESETS[key];
-      if (!p) return;
-      document.getElementById('businessName').value = p.businessName;
-      document.getElementById('industry').value = p.industry;
-      document.getElementById('receptionistName').value = p.receptionistName;
-      document.getElementById('address').value = p.address;
-      document.getElementById('hours').value = p.hours;
-      document.getElementById('services').value = p.services;
-      document.getElementById('emergencyRule').value = p.emergencyRule;
-      syncTitle();
-      resetConversation();
+    function setDirection(dir) {
+      currentDirection = dir;
+      document.getElementById('dirBtn1').className = dir === 1 ? 'active' : '';
+      document.getElementById('dirBtn0').className = dir === 0 ? 'active' : '';
+      lookupNextBusDirect();
     }
 
-    function appendMessage(role, text) {
-      const box = document.getElementById('chatBox');
-      const div = document.createElement('div');
-      div.className = `msg ${role}`;
-      div.textContent = text;
-      box.appendChild(div);
-      box.scrollTop = box.scrollHeight;
+    async function lookupNextBusDirect() {
+      const route = document.getElementById('routeSelect').value;
+      const stop = document.getElementById('stopInput').value.trim() || 'Franklin';
 
-      if (role === 'agent' && document.getElementById('ttsToggle').checked && 'speechSynthesis' in window) {
+      document.getElementById('trackerNextBus').textContent = 'Looking up...';
+      document.getElementById('trackerSpokenMini').textContent = 'Querying live nicebus.com schedule...';
+
+      try {
+        const res = await fetch(`/api/next-bus?route=${encodeURIComponent(route)}&stop=${encodeURIComponent(stop)}&direction=${currentDirection}`);
+        const data = await res.json();
+        renderTrackerData(data);
+        logLookupItem(data);
+      } catch (err) {
+        document.getElementById('trackerNextBus').textContent = 'Offline';
+        document.getElementById('trackerSpokenMini').textContent = 'Could not reach server.';
+      }
+    }
+
+    function renderTrackerData(data) {
+      lastLookupResult = data;
+      document.getElementById('trackerRoutePill').textContent = data.route || 'BUS';
+      document.getElementById('trackerStopName').textContent = data.stopName || 'Stop Not Found';
+      document.getElementById('trackerDestination').textContent = data.destination ? `Toward ${data.destination}` : 'Corridor Service';
+
+      if (data.success && data.nextBusArrival) {
+        document.getElementById('trackerNextBus').textContent = data.nextBusArrival;
+        document.getElementById('trackerLiveStatus').textContent = data.isRealTime ? 'LIVE GPS' : 'SCHEDULED';
+        document.getElementById('trackerLiveStatus').style.background = data.isRealTime ? 'rgba(16, 185, 129, 0.25)' : 'rgba(245, 158, 11, 0.25)';
+        document.getElementById('trackerLiveStatus').style.color = data.isRealTime ? '#34d399' : '#fbbf24';
+        document.getElementById('trackerFollowingBus').textContent = data.followingBusArrival || 'None';
+        document.getElementById('trackerScheduledBus').textContent = data.scheduledBusAfter || 'None';
+        document.getElementById('trackerActiveBuses').textContent = `${data.activeBusesOnLine || 0} active vehicles`;
+        document.getElementById('trackerSpokenMini').textContent = data.spokenSummary || 'Schedule retrieved successfully.';
+      } else {
+        document.getElementById('trackerNextBus').textContent = 'No Bus Tracking';
+        document.getElementById('trackerLiveStatus').textContent = 'UNAVAILABLE';
+        document.getElementById('trackerFollowingBus').textContent = '--';
+        document.getElementById('trackerScheduledBus').textContent = '--';
+        document.getElementById('trackerActiveBuses').textContent = '0';
+        document.getElementById('trackerSpokenMini').textContent = data.error || 'No arrival found for this stop.';
+      }
+    }
+
+    function refreshCurrentBus() {
+      lookupNextBusDirect();
+    }
+
+    function speakCurrentResult() {
+      if (!lastLookupResult || !lastLookupResult.spokenSummary) return;
+      speakText(lastLookupResult.spokenSummary);
+    }
+
+    function speakText(text) {
+      if ('speechSynthesis' in window && document.getElementById('ttsToggle').checked) {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
-        utter.rate = 1.03;
+        utter.rate = 1.02;
         window.speechSynthesis.speak(utter);
       }
     }
 
-    function logToolExecution(name, args, result) {
-      const container = document.getElementById('toolLogs');
-      if (container.querySelector('.small-note')) container.innerHTML = '';
-      const item = document.createElement('div');
-      item.className = 'log-item';
-      item.textContent = `${name}(${JSON.stringify(args)}) -> ${JSON.stringify(result)}`;
-      container.prepend(item);
+    function appendMessage(role, text, isWaitMoment = false) {
+      const box = document.getElementById('chatBox');
+      const div = document.createElement('div');
+      div.className = isWaitMoment ? 'msg moment-wait' : `msg ${role}`;
+
+      if (isWaitMoment) {
+        div.innerHTML = `<span class="spinner"></span> <span>${text}</span>`;
+      } else {
+        div.textContent = text;
+      }
+
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+
+      if (!isWaitMoment && role === 'agent') {
+        speakText(text);
+      }
+      return div;
     }
 
-    function renderBookings() {
-      const container = document.getElementById('bookingsList');
-      if (bookedAppointments.length === 0) {
-        container.innerHTML = '<div class="small-note">No appointments booked yet.</div>';
-        return;
-      }
-      container.innerHTML = '';
-      bookedAppointments.forEach(b => {
-        const div = document.createElement('div');
-        div.className = 'booking-item';
-        div.innerHTML = `<strong>${b.confirmationId}</strong> — ${b.patientName}<br/>${b.date} at ${b.time} (${b.appointmentType})<br/>Phone: ${b.patientPhone}`;
-        container.prepend(div);
-      });
-    }
-
-    // In-Browser Fallback Tool Execution (works even when opened as a standalone file without Node.js)
-    function executeLocalTool(name, args, cfg) {
-      if (name === 'check_availability') {
-        const date = args.date || new Date().toISOString().split('T')[0];
-        const taken = bookedAppointments.filter(a => a.date === date).map(a => a.time);
-        const open = cfg.defaultAvailableSlots.filter(s => !taken.includes(s));
-        const slots = args.urgency === 'emergency' ? ['08:15 AM (Emergency Priority)', ...open] : open;
-        return {
-          success: true,
-          business: cfg.businessName,
-          date,
-          availableSlots: slots,
-          spokenSummary: slots.length ? `Open times on ${date}: ${slots.join(', ')}` : `No open slots on ${date}.`
-        };
-      }
-      if (name === 'book_appointment') {
-        const id = `CONF-${Math.floor(100000 + Math.random() * 900000)}`;
-        const booking = {
-          confirmationId: id,
-          patientName: args.patientName,
-          patientPhone: args.patientPhone,
-          date: args.date,
-          time: args.time,
-          appointmentType: args.appointmentType || 'consultation'
-        };
-        bookedAppointments.push(booking);
-        renderBookings();
-        return {
-          success: true,
-          confirmationId: id,
-          booking
-        };
-      }
-      if (name === 'lookup_patient') {
-        const qPhone = (args.phone || '').replace(/[^\d]/g, '');
-        const qName = (args.fullName || '').toLowerCase();
-        const found = MOCK_PATIENTS.find(p =>
-          (qPhone && p.phone.replace(/[^\d]/g, '').endsWith(qPhone.slice(-10))) ||
-          (qName && p.fullName.toLowerCase().includes(qName))
-        );
-        return {
-          success: true,
-          found: Boolean(found),
-          patient: found || null
-        };
-      }
-      return { success: false, error: 'Unknown tool' };
-    }
-
-    function buildClientSystemPrompt(cfg) {
-      const today = new Date().toISOString().split('T')[0];
-      return [
-        `ROLE AND IDENTITY: You are ${cfg.receptionistName}, the AI voice receptionist for ${cfg.businessName} (${cfg.industry}). Today is ${today}.`,
-        `STRICT VOICE OUTPUT RULES:`,
-        `1. Every single sentence you speak must be under 20 words.`,
-        `2. Never use markdown, asterisks, bullet points, or numbered lists.`,
-        `3. Never hallucinate or guess schedule availability. Always call check_availability before stating any times.`,
-        `BUSINESS INFO: Address: ${cfg.address}. Hours: ${cfg.hours}.`,
-        `EMERGENCY PROTOCOL: ${cfg.emergencyProtocol.lifeThreateningSymptoms}`,
-        `BOOKING FLOW: Check availability first, confirm full name and phone number, then call book_appointment and read back the confirmation code.`
-      ].join('\n');
-    }
-
-    function buildClientGeminiTools(cfg) {
-      return [{
-        functionDeclarations: [
-          {
-            name: 'check_availability',
-            description: 'Checks open appointment slots for a specific YYYY-MM-DD date.',
-            parameters: {
-              type: 'OBJECT',
-              properties: {
-                date: { type: 'STRING', description: 'Date in YYYY-MM-DD format.' },
-                appointmentType: { type: 'STRING', description: 'Service type requested.' },
-                urgency: { type: 'STRING', enum: ['routine', 'urgent', 'emergency'] }
-              },
-              required: ['date']
-            }
-          },
-          {
-            name: 'book_appointment',
-            description: 'Books an appointment slot after availability is verified.',
-            parameters: {
-              type: 'OBJECT',
-              properties: {
-                patientName: { type: 'STRING' },
-                patientPhone: { type: 'STRING' },
-                date: { type: 'STRING' },
-                time: { type: 'STRING' },
-                appointmentType: { type: 'STRING' },
-                reason: { type: 'STRING' }
-              },
-              required: ['patientName', 'patientPhone', 'date', 'time']
-            }
-          },
-          {
-            name: 'lookup_patient',
-            description: 'Looks up an existing customer record by phone or fullName.',
-            parameters: {
-              type: 'OBJECT',
-              properties: {
-                phone: { type: 'STRING' },
-                fullName: { type: 'STRING' }
-              }
-            }
-          }
-        ]
-      }];
-    }
-
-    async function runDirectBrowserGemini(apiKey, cfg) {
-      const systemPrompt = buildClientSystemPrompt(cfg);
-      const tools = buildClientGeminiTools(cfg);
-
-      for (let step = 0; step < 3; step++) {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: systemPrompt }] },
-              contents: conversationContents,
-              tools,
-              generationConfig: { temperature: 0.3 }
-            })
-          }
-        );
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error?.message || 'Gemini API request failed');
-        }
-        const modelContent = data.candidates?.[0]?.content;
-        if (!modelContent) return 'Sorry, could you repeat that?';
-        conversationContents.push(modelContent);
-
-        const fnCalls = (modelContent.parts || []).filter(p => p.functionCall).map(p => p.functionCall);
-        if (fnCalls.length === 0) {
-          return (modelContent.parts || []).map(p => p.text || '').join(' ').trim();
-        }
-
-        const responseParts = [];
-        for (const fc of fnCalls) {
-          const result = executeLocalTool(fc.name, fc.args || {}, cfg);
-          logToolExecution(fc.name, fc.args || {}, result);
-          responseParts.push({
-            functionResponse: { name: fc.name, response: result }
-          });
-        }
-        conversationContents.push({ role: 'user', parts: responseParts });
-      }
-      return 'I have updated that for you. How else can I help?';
+    function askPreset(promptText) {
+      document.getElementById('userInput').value = promptText;
+      sendUserMessage();
     }
 
     async function sendUserMessage() {
-      const inputEl = document.getElementById('userInput');
-      const text = inputEl.value.trim();
-      if (!text) return;
-      inputEl.value = '';
+      const input = document.getElementById('userInput');
+      const userText = input.value.trim();
+      if (!userText) return;
+      input.value = '';
 
-      appendMessage('user', text);
-      conversationContents.push({ role: 'user', parts: [{ text }] });
+      appendMessage('user', userText);
 
-      const cfg = getActiveConfig();
-      const apiKey = document.getElementById('geminiKey').value.trim();
+      // Check if user is asking for a bus schedule or next bus arrival
+      const isBusQuery = /bus|when|schedule|next|stop|arrival|line|n\d+/i.test(userText);
+      let waitMsgDiv = null;
+
+      if (isBusQuery) {
+        // Explicit user requirement: "it says please wait one moment looks it up and lets them know when the next bus will be at their stop"
+        waitMsgDiv = appendMessage('agent', 'Please wait one moment while I look up that schedule for you...', true);
+        speakText('Please wait one moment while I look up that schedule for you.');
+      }
+
+      conversationContents.push({
+        role: 'user',
+        parts: [{ text: userText }]
+      });
+
+      const apiKey = document.getElementById('geminiApiKey').value.trim();
 
       try {
-        // If opened directly via file:// or when an API key is entered in the browser, call Gemini directly
-        if (window.location.protocol === 'file:' || apiKey) {
-          if (!apiKey) {
-            appendMessage('agent', 'Please paste a Gemini API key in the left panel to test directly in the browser.');
-            return;
-          }
-          const reply = await runDirectBrowserGemini(apiKey, cfg);
-          appendMessage('agent', reply);
-          return;
-        }
-
-        // Otherwise call the cloud/Express endpoint
-        const res = await fetch('/api/gemini-agent', {
+        const response = await fetch('/api/gemini-agent', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: conversationContents,
-            geminiApiKey: apiKey,
-            customConfig: cfg
+            geminiApiKey: apiKey || undefined
           })
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Server error');
 
-        conversationContents = data.contents || conversationContents;
-        (data.executedTools || []).forEach(t => logToolExecution(t.name, t.args, t.result));
-        if (Array.isArray(data.bookedAppointments)) {
-          bookedAppointments = data.bookedAppointments;
-          renderBookings();
+        const data = await response.json();
+
+        if (waitMsgDiv && waitMsgDiv.parentNode) {
+          waitMsgDiv.parentNode.removeChild(waitMsgDiv);
         }
-        appendMessage('agent', data.reply);
+
+        if (data.reply) {
+          appendMessage('agent', data.reply);
+          if (Array.isArray(data.contents)) {
+            conversationContents = data.contents;
+          }
+        } else if (data.error) {
+          // If Gemini API is not configured with an API key, provide smart local fallback for NICE schedule lookup!
+          handleLocalScheduleFallback(userText);
+        }
+
+        if (Array.isArray(data.executedTools) && data.executedTools.length > 0) {
+          for (const t of data.executedTools) {
+            logWebhookCall(t.name, t.args, t.result);
+            if (t.result && t.result.nextBusArrival) {
+              renderTrackerData(t.result);
+            }
+          }
+        }
       } catch (err) {
-        appendMessage('agent', `Configuration notice: ${err.message}`);
+        if (waitMsgDiv && waitMsgDiv.parentNode) {
+          waitMsgDiv.parentNode.removeChild(waitMsgDiv);
+        }
+        handleLocalScheduleFallback(userText);
       }
     }
 
-    function toggleMic() {
+    async function handleLocalScheduleFallback(userText) {
+      // Local fallback parser to ensure zero interruption even without Gemini API key
+      const routeMatch = userText.match(/\b(n\s*\d+[a-z]?|\d+[a-z]?)\b/i);
+      const route = routeMatch ? routeMatch[1].replace(/\s+/g, '') : 'n6';
+
+      let stop = 'Franklin';
+      if (/at\s+([A-Za-z0-9\s]+?)(?:\s+bus|\s+stop|\?|$)/i.test(userText)) {
+        stop = userText.match(/at\s+([A-Za-z0-9\s]+?)(?:\s+bus|\s+stop|\?|$)/i)[1].trim();
+      }
+
+      try {
+        const res = await fetch(`/api/next-bus?route=${encodeURIComponent(route)}&stop=${encodeURIComponent(stop)}`);
+        const data = await res.json();
+        renderTrackerData(data);
+        logLookupItem(data);
+        appendMessage('agent', data.spokenSummary || `The next ${route.toUpperCase()} bus at ${stop} arrives in ${data.nextBusArrival}.`);
+      } catch {
+        appendMessage('agent', 'I am currently checking the NICE bus live system. Please verify your bus line or stop.');
+      }
+    }
+
+    function toggleSpeech() {
+      const btn = document.getElementById('micBtn');
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
       if (!SpeechRecognition) {
-        alert('Speech recognition is supported in Chrome and Edge browsers.');
+        alert('Web Speech Recognition is not supported in this browser. Please use Chrome, Edge, or Safari, or type your question.');
         return;
       }
-      if (!recognition) {
-        recognition = new SpeechRecognition();
-        recognition.lang = 'en-US';
-        recognition.interimResults = false;
-        recognition.onresult = (event) => {
-          const transcript = event.results[0][0].transcript;
-          document.getElementById('userInput').value = transcript;
-          sendUserMessage();
-        };
-        recognition.onend = () => {
-          isListening = false;
-          document.getElementById('micBtn').classList.remove('listening');
-          document.getElementById('micLabel').textContent = 'Speak';
-        };
-      }
-      if (isListening) {
+
+      if (isListening && recognition) {
         recognition.stop();
-      } else {
+        isListening = false;
+        btn.classList.remove('recording');
+        return;
+      }
+
+      recognition = new SpeechRecognition();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.lang = 'en-US';
+
+      recognition.onstart = () => {
         isListening = true;
-        document.getElementById('micBtn').classList.add('listening');
-        document.getElementById('micLabel').textContent = 'Listening...';
-        recognition.start();
+        btn.classList.add('recording');
+      };
+
+      recognition.onresult = (event) => {
+        const transcript = event.results[0][0].transcript;
+        document.getElementById('userInput').value = transcript;
+        sendUserMessage();
+      };
+
+      recognition.onerror = () => {
+        isListening = false;
+        btn.classList.remove('recording');
+      };
+
+      recognition.onend = () => {
+        isListening = false;
+        btn.classList.remove('recording');
+      };
+
+      recognition.start();
+    }
+
+    function logLookupItem(data) {
+      const container = document.getElementById('lookupsList');
+      if (container.querySelector('.small-note')) container.innerHTML = '';
+      const div = document.createElement('div');
+      div.className = 'log-item';
+      div.innerHTML = `<strong>${data.route || 'BUS'}</strong> @ ${data.stopName || 'Stop'}<br/>Next: ${data.nextBusArrival || '--'} (${data.isRealTime ? 'LIVE' : 'SCHED'}) • ${new Date().toLocaleTimeString()}`;
+      container.prepend(div);
+    }
+
+    function logWebhookCall(name, args, result) {
+      const container = document.getElementById('webhookLogs');
+      if (container.querySelector('.small-note')) container.innerHTML = '';
+      const div = document.createElement('div');
+      div.className = 'log-item';
+      div.innerHTML = `<strong>${name}</strong><br/>Args: ${JSON.stringify(args)}<br/>Result: ${JSON.stringify(result).slice(0, 100)}...`;
+      container.prepend(div);
+    }
+
+    async function downloadVapiConfig() {
+      try {
+        const [configRes, toolsRes] = await Promise.all([
+          fetch('/api/config').then(r => r.json()),
+          fetch('/tools.json').then(r => r.json()).catch(() => ({}))
+        ]);
+
+        const vapiPayload = {
+          assistant: {
+            name: "NICE Bus AI Transit Assistant",
+            model: {
+              provider: "google",
+              model: "gemini-2.5-flash",
+              messages: [
+                {
+                  role: "system",
+                  content: configRes.systemPrompt
+                }
+              ],
+              tools: toolsRes.tools || []
+            },
+            voice: {
+              provider: "11labs",
+              voiceId: "sarah"
+            },
+            firstMessage: "Hello, thank you for calling NICE Bus travel information. What bus route and stop can I check for you today?"
+          }
+        };
+
+        const blob = new Blob([JSON.stringify(vapiPayload, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'nice_bus_vapi_assistant_config.json';
+        a.click();
+      } catch (err) {
+        alert('Could not generate Vapi config: ' + err.message);
       }
     }
 
-    function exportClientPackage() {
-      const cfg = getActiveConfig();
-      const exportBundle = {
-        client_config: cfg,
-        system_prompt: buildClientSystemPrompt(cfg),
-        gemini_tools: buildClientGeminiTools(cfg)
-      };
-      const blob = new Blob([JSON.stringify(exportBundle, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${cfg.businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-ai-receptionist-bundle.json`;
-      a.click();
-    }
-
-    function resetConversation() {
-      conversationContents = [];
-      document.getElementById('chatBox').innerHTML = '';
-      const cfg = getActiveConfig();
-      appendMessage(
-        'agent',
-        `Thank you for calling ${cfg.businessName}. This is ${cfg.receptionistName}, how can I help you today?`
-      );
-    }
-
-    window.addEventListener('DOMContentLoaded', resetConversation);
+    // Auto-load initial live bus tracker for n6 at Franklin Av
+    window.addEventListener('DOMContentLoaded', () => {
+      lookupNextBusDirect();
+      // Periodically refresh recent webhook logs from server
+      setInterval(async () => {
+        try {
+          const res = await fetch('/api/config');
+          const data = await res.json();
+          if (Array.isArray(data.recentWebhookLogs) && data.recentWebhookLogs.length > 0) {
+            const container = document.getElementById('webhookLogs');
+            container.innerHTML = '';
+            data.recentWebhookLogs.slice(0, 6).forEach(log => {
+              const div = document.createElement('div');
+              div.className = 'log-item';
+              div.innerHTML = `<strong>${log.endpoint}</strong><br/>Input: ${JSON.stringify(log.input)}<br/>Next Bus: ${log.output?.nextBusArrival || 'OK'}`;
+              container.appendChild(div);
+            });
+          }
+        } catch {}
+      }, 10000);
+    });
   </script>
 </body>
 </html>
-

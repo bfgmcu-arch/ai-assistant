@@ -1,27 +1,38 @@
 {
-  "businessName": "Smith Family Dental",
-  "industry": "Healthcare / Dental Clinic",
-  "receptionistName": "Clara",
-  "tagline": "24/7 AI Voice & Web Receptionist",
-  "phone": "(555) 234-5600",
-  "address": "742 Evergreen Terrace, Suite 200, Springfield",
-  "landmark": "Directly across the street from Community Memorial Park, with free parking in the rear lot",
-  "hours": "Monday through Friday from 8 AM to 5 PM, and Saturday from 9 AM to 1 PM",
-  "closedDays": "Sundays and major holidays",
+  "businessName": "NICE Bus (Nassau Inter-County Express)",
+  "shortName": "NICE Bus",
+  "industry": "Public Transit / Bus Network (Long Island, NY)",
+  "receptionistName": "NICE Transit Assistant",
+  "tagline": "Real-Time Bus Arrival & Schedule Assistant for Nassau County, Long Island",
+  "phone": "(516) 228-4000",
+  "address": "700 Commercial Ave, Garden City, NY 11530",
+  "landmark": "Serving all of Nassau County with direct connections to Queens, the Long Island Rail Road (LIRR), and MTA NYC Subways",
+  "hours": "Travel Information Center: Monday through Friday from 7 AM to 8 PM, Saturday and Sunday from 8 AM to 5 PM. Buses operate 7 days a week across Long Island.",
+  "closedDays": "Buses operate 365 days a year on weekday, Saturday, and Sunday/Holiday schedules",
   "timeZone": "America/New_York",
-  "slotDurationMinutes": 30,
-  "acceptedInsuranceOrPayment": "Delta Dental, Cigna, MetLife, Aetna, BlueCross Dental, and all major credit cards",
-  "appointmentTypes": [
-    "general_checkup",
-    "cleaning",
-    "consultation",
-    "root_canal_or_crown",
-    "emergency_exam"
+  "website": "https://www.nicebus.com",
+  "fare": "$2.90 per ride (payable via contactless OMNY, MTA MetroCard, the NICE GoMobile App, or exact coins). Free transfers within 2 hours between NICE buses and to MTA NYC subway/bus.",
+  "popularRoutes": [
+    "n6 - Hempstead Turnpike (Jamaica Bus Terminal to Hempstead Transit Center)",
+    "n4 - Merrick Road (Jamaica to Freeport LIRR Station)",
+    "n20G - Northern Boulevard (Flushing Main St to Great Neck LIRR)",
+    "n20H - Northern Boulevard (Great Neck to Hicksville LIRR)",
+    "n22 - Hillside Avenue (Jamaica to Hicksville / Roosevelt Field)",
+    "n24 - Jericho Turnpike (Jamaica to Mineola Intermodal / East Meadow)",
+    "n15 - Woodfield / Long Beach Rd (Hempstead to Long Beach)",
+    "n35 - Clinton Rd / Grand Ave (Baldwin to Westbury)",
+    "n40 - Nassau Rd (Mineola to Freeport)",
+    "n70 - Hempstead Turnpike (Hempstead to Farmingdale / Melville)"
   ],
-  "emergencyProtocol": {
-    "enabled": true,
-    "lifeThreateningSymptoms": "trouble breathing, difficulty swallowing, uncontrolled bleeding, or high fever with facial swelling",
-    "lifeThreateningAction": "Instruct the caller to hang up immediately and dial 9 1 1 or go to the nearest emergency room.",
-    "urgentSymptoms": "severe tooth pain, a knocked-out tooth, abscess swelling, or a broken crown without life-threatening symptoms"
-  }
+  "majorTransitHubs": [
+    "Hempstead Transit Center (Morrell / Jackson)",
+    "Jamaica Bus Terminal & 165th St (Subway E, J, Z, F connections)",
+    "Flushing Main Street (Subway 7 train connection)",
+    "Mineola Intermodal Center & LIRR Station",
+    "Roosevelt Field Mall Bus Terminal",
+    "Freeport LIRR Station",
+    "Hicksville LIRR Station",
+    "Great Neck LIRR Station"
+  ],
+  "accessibility": "All NICE buses are 100% ADA accessible with wheelchair ramps, low-floor boarding, and audio-visual stop announcements. Able-Ride paratransit service is available at (516) 228-4000."
 }

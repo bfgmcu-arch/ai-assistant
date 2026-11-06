@@ -1,7 +1,7 @@
 {
-  "name": "smith-family-dental-voice-backend",
+  "name": "nice-bus-ai-transit-assistant",
   "version": "1.0.0",
-  "description": "AI Voice Receptionist Webhook Backend for Smith Family Dental (Vapi + Express)",
+  "description": "NICE Bus (Nassau County, Long Island) AI Voice & Schedule Assistant (Vapi + Gemini + Express)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -13,4 +13,3 @@
     "express": "^4.21.2"
   }
 }
-
